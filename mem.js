@@ -199,7 +199,7 @@
   /* ── ticker ─────────────────────────────────────────────────────── */
   var run = $('#tickerRun');
   if (run) {
-    var words = [P.length + ' projects', 'all running here', 'Cairo', 'no screenshots', 'games · shops · study pages', 'book inside the page'];
+    var words = [P.length + ' projects', 'games · shops · study pages', 'Cairo', 'a 219-page book', 'computer science, 2026'];
     var html = '';
     for (var pass = 0; pass < 2; pass++) {
       for (var i = 0; i < words.length; i++) html += '<span>' + words[i] + '</span>';
