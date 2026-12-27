@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Miky Mikx — test 12</title>
+<meta name="description" content="Miky Mikx, computer-science student in Cairo. Seventeen projects that run inside this page: games, study sites, a storefront, a design document, a book.">
+<meta name="theme-color" content="#F7F1DF">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="mem.css">
+</head>
+<body>
+
+<div id="intro" aria-hidden="true">
+  <div class="intro__word">MIKY <span>MIKX</span></div>
+</div>
+
+<header class="hdr">
+  <a class="brand" href="#top">
+    <svg class="brand__mark" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="2" y="2" width="36" height="36" fill="#FFE24B" stroke="#141210" stroke-width="3"/>
+      <path d="M8 26 Q14 12 20 26 T32 26" fill="none" stroke="#141210" stroke-width="3"/>
+    </svg>
+    Miky Mikx
+  </a>
+  <nav class="nav">
+    <a href="#work">Work</a>
+    <a href="#story">Story</a>
+    <a href="#about" data-opt>About</a>
+    <a href="#contact">Contact</a>
+  </nav>
+  <button class="switch" id="theme" type="button" role="switch" aria-checked="false" aria-label="Dark mode">
+    <span class="switch__track" aria-hidden="true">
+      <span class="sw-sky sw-day">
+        <span class="sw-sun"></span>
+        <span class="sw-cloud sw-c1"></span><span class="sw-cloud sw-c2"></span><span class="sw-cloud sw-c3"></span>
+      </span>
+      <span class="sw-sky sw-night">
+        <span class="sw-moon"></span>
+        <span class="sw-star sw-s1"></span><span class="sw-star sw-s2"></span><span class="sw-star sw-s3"></span><span class="sw-star sw-s4"></span>
+        <span class="sw-cloud sw-nc"></span>
+      </span>
+    </span>
+    <span class="switch__label" id="themeLabel">Light</span>
+  </button>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="confetti" aria-hidden="true">
+      <span class="c1"></span><span class="c2"></span><span class="c3"></span>
+      <span class="c4"></span><span class="c5"></span><span class="c6"></span>
+    </div>
+    <span class="kicker mono"><i></i>Cairo · computer science · 2026</span>
+    <h1 class="hero__title">
+      <span class="ln"><em class="hl">MIKY</em></span>
+      <span class="ln ln--2"><em class="hl hl--lemon">MIKX</em></span>
+    </h1>
+    <p class="hero__lede">Seventeen things I built for the browser — games, study pages, a shop that takes real orders, a design document that turned into a book. None of them are screenshots: every one runs inside this page.</p>
+    <div class="hero__cta">
+      <a class="btn btn--ink" href="#work">See the work ↓</a>
+      <a class="btn" href="#story">The story bible</a>
+      <a class="btn" href="CV-Michael-Emad.pdf" target="_blank" rel="noopener">CV ↗</a>
+    </div>
+    <div class="sticker" aria-hidden="true">
+      <b>17</b>
+      <span>projects</span>
+      <em>all running<br>inside this page</em>
+    </div>
+    <div class="hero__scroll mono">scroll ↓</div>
+  </section>
+
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker__run" id="tickerRun"></div>
+  </div>
+
+  <section id="work" class="work">
+    <div class="sec__head">
+      <h2>Selected<br>work</h2>
+      <p>Every panel below is the project itself, loaded and running. Press <b>run it</b> to take it full screen.</p>
+      <span class="mono sec__n" id="workCount">—</span>
+    </div>
+    <div id="projList"></div>
+  </section>
+
+  <section id="story" class="story">
+    <div class="story__wrap">
+      <div class="rv">
+        <h2>Dimensional<br>Collapse</h2>
+        <p>A roguelite where reality is a weapon: shift between 2D, 3D and 4D, and the dimension you stand in decides what you can kill and what can kill you.</p>
+        <p>The pitch became a full design document — six weapons, a chemistry system, permanent limb loss, twenty perks, a four-year roadmap — and then a 219-page book. Both halves are here: the design document runs like a site, the book opens page by page in either language.</p>
+        <ul class="story__facts">
+          <li><b>219</b> pages, carried inside this page — it reads with no network</li>
+          <li><b>2</b> languages, Arabic right-to-left and English</li>
+          <li><b>0</b> images of the book: you are reading the actual PDF</li>
+        </ul>
+        <div class="story__acts">
+          <button class="btn" type="button" data-read="ar" lang="ar" dir="rtl">اقرأها بالعربي ←</button>
+          <button class="btn" type="button" data-read="en">Read it in English →</button>
+        </div>
+      </div>
+      <figure class="story__book rv">
+        <svg viewBox="0 0 320 420" role="img" aria-label="The story bible, cover">
+          <rect width="320" height="420" fill="#141210"/>
+          <rect x="18" y="18" width="284" height="384" fill="none" stroke="#FFE24B" stroke-width="3"/>
+          <circle cx="70" cy="86" r="26" fill="#FF5340" stroke="#FFE24B" stroke-width="3"/>
+          <path d="M40 150 Q80 110 120 150 T200 150 T280 150" fill="none" stroke="#54E3C6" stroke-width="4"/>
+          <text x="30" y="230" fill="#F7F1DF" font-family="Archivo Black, sans-serif" font-size="34">DIMENSIONAL</text>
+          <text x="30" y="268" fill="#F7F1DF" font-family="Archivo Black, sans-serif" font-size="34">COLLAPSE</text>
+          <rect x="30" y="292" width="120" height="12" fill="#B49BFF"/>
+          <text x="30" y="336" fill="#FFE24B" font-family="IBM Plex Mono, monospace" font-size="11">THE STORY BIBLE · 219 PAGES</text>
+          <text x="30" y="356" fill="#F7F1DF" font-family="IBM Plex Mono, monospace" font-size="11">MIKY MIKX</text>
+        </svg>
+        <figcaption>Read in place · Arabic from the right, English from the left</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="about" class="about">
+    <div class="rv">
+      <h2>About</h2>
+    </div>
+    <div class="about__body rv">
+      <p>I am in my second year of computer science in Cairo. Nearly everything I know came from shipping things that had to survive a real phone: a bilingual storefront for a shop that actually sells, a two-player tournament game squeezed into one HTML file, and the study pages I revise from the night before an exam.</p>
+      <p>I care how an interface feels as much as whether it works — the timing on a button, what the screen does while it waits, what happens when something fails.</p>
+      <ul class="about__list">
+        <li><b>Now</b><span>An inventory system in C++, and a design document that quietly turned into a book.</span></li>
+        <li><b>Stack</b><span>JavaScript and canvas, Three.js, CSS, C#, C++, a little Dart.</span></li>
+        <li><b>Languages</b><span>Arabic and English, both written into the work rather than bolted on.</span></li>
+        <li><b>Where</b><span>Cairo, Egypt — open to remote work.</span></li>
+      </ul>
+      <div class="proj__acts">
+        <a class="btn btn--ink" href="CV-Michael-Emad.pdf" target="_blank" rel="noopener">Open the CV ↗</a>
+        <a class="btn" href="https://github.com/MikyMiky1" target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="contact" class="contact">
+    <div class="confetti" aria-hidden="true">
+      <span class="c1"></span><span class="c3"></span><span class="c5"></span><span class="c6"></span>
+    </div>
+    <h2>Let's make<br>something</h2>
+    <p>Open for work, freelance or a team that ships. I answer email faster than anything else.</p>
+    <div class="contact__acts">
+      <a class="btn btn--ink" href="mailto:mikymikx77@gmail.com">mikymikx77@gmail.com</a>
+      <a class="btn" href="https://github.com/MikyMiky1" target="_blank" rel="noopener">GitHub ↗</a>
+      <a class="btn" href="CV-Michael-Emad.pdf" target="_blank" rel="noopener">CV ↗</a>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span>Miky Mikx · Cairo</span>
+  <span>Built by hand, no framework, no build step</span>
+  <span class="sp" id="footYear">2026</span>
+</footer>
+
+<div class="runner" id="runner" hidden>
+  <div class="runner__bar">
+    <span class="t" id="rnTitle">Project</span>
+    <span class="n">his own build · running here</span>
+    <button class="x" id="rnClose" type="button">Close ✕</button>
+  </div>
+  <div class="runner__body" id="rnBody"><iframe id="rnFrame" title="the project, running"></iframe></div>
+</div>
+
+<div class="reader" id="reader" hidden>
+  <div class="reader__bar">
+    <span class="t" id="rTitle">The story bible</span>
+    <span class="c" id="rCount">— / 219</span>
+    <form id="rJump" autocomplete="off">
+      <input id="rPage" type="number" min="1" max="219" inputmode="numeric" aria-label="Page number" placeholder="Page">
+      <button type="submit">Go</button>
+    </form>
+    <button id="rClose" type="button">Close ✕</button>
+  </div>
+  <div class="reader__body" id="readerBody"></div>
+  <div class="reader__load" id="rLoad">Opening the book…</div>
+</div>
+
+<script src="pdf.min.js"></script>
+<script src="bible.js"></script>
+<script src="projects.js"></script>
+<script src="mem.js"></script>
+</body>
+</html>
