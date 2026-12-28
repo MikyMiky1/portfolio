@@ -39,7 +39,7 @@
     { key: 's2r', n: '05', title: 'S2R Store', tint: 'var(--mint)',
       live: 'https://mikymiky1.github.io/saqr-store/', url: 'mikymiky1.github.io/saqr-store',
       tags: ['E-commerce', 'i18n', 'Personal'],
-      desc: 'A bilingual Arabic and English storefront for a real small business. Three purchase tiers, ten colour variants, a deposit-first payment flow, and no backend at all: order state travels between pages in the URL and a WhatsApp deep link hands the order to the merchant.' },
+      desc: 'A bilingual Arabic and English storefront for a small business that sells. Three purchase tiers, ten colour variants, a deposit-first payment flow, and no backend at all: order state travels between pages in the URL and a WhatsApp deep link hands the order to the merchant.' },
 
     { key: 'sorting', n: '07', title: 'sorting shit', tint: 'var(--coral)',
       live: 'https://mikymiky1.github.io/sorting-shit/', url: 'mikymiky1.github.io/sorting-shit',
@@ -199,7 +199,7 @@
   /* ── ticker ─────────────────────────────────────────────────────── */
   var run = $('#tickerRun');
   if (run) {
-    var words = [P.length + ' projects', 'games · shops · study pages', 'Cairo', 'a 219-page book', 'computer science, 2026'];
+    var words = [P.length + ' projects', 'games, shops, study pages', 'Cairo', 'a 219-page book', 'computer science, 2026'];
     var html = '';
     for (var pass = 0; pass < 2; pass++) {
       for (var i = 0; i < words.length; i++) html += '<span>' + words[i] + '</span>';
@@ -221,18 +221,17 @@
       art.style.setProperty('--tint', p.tint);
       art.id = 'p-' + p.key;
       var chips = p.tags.map(function (t) { return '<li>' + t + '</li>'; }).join('');
-      var acts = '<button class="btn btn--ink" type="button" data-run="' + p.key + '">Run it ↗</button>';
+      var acts = '<button class="btn btn--ink" type="button" data-run="' + p.key + '">Run it</button>';
       var live = '<button class="screen__live" type="button" data-live="' + p.key + '">' +
         (p.play === 'space'
           ? '<span class="pk"><kbd>space</kbd> to play</span><span class="pt">tap to play</span>'
           : '<span class="pk">click to try it</span><span class="pt">tap to try it</span>') +
         '</button>' +
         '<button class="screen__off" type="button" data-off="' + p.key + '" aria-label="stop using this preview">✕</button>';
-      if (p.live) acts += '<a class="btn" href="' + p.live + '" target="_blank" rel="noopener">Open the live site ↗</a>';
-      if (p.book) acts += '<button class="btn" type="button" data-read="en">Open the book ↗</button>';
+      if (p.live) acts += '<a class="btn" href="' + p.live + '" target="_blank" rel="noopener">Open the live site</a>';
+      if (p.book) acts += '<button class="btn" type="button" data-read="en">Open the book</button>';
       art.innerHTML =
         '<div class="proj__text rv">' +
-          '<span class="proj__num">' + p.n + '</span>' +
           '<h2 class="proj__title"><em>' + p.title + '</em></h2>' +
           '<p class="proj__desc">' + p.desc + '</p>' +
           (HOW[p.key] ? '<p class="proj__how"><span class="lbl">How I built it</span>' + HOW[p.key] + '</p>' : '') +
@@ -323,13 +322,24 @@
     if (ph) setTimeout(function () { if (ph.parentNode) ph.parentNode.removeChild(ph); }, 900);
   };
 
+  /* one preview at a time. Seventeen live sites mounting together is what
+     used to lock the page up when the work section came into view. */
+  var queue = [], pumping = false;
+  var pump = function () {
+    if (pumping || !queue.length) return;
+    pumping = true;
+    var next = queue.shift();
+    mountPreview(next);
+    setTimeout(function () { pumping = false; pump(); }, 420);
+  };
   var previews = $$('[data-preview]');
   if ('IntersectionObserver' in window) {
     var pio = new IntersectionObserver(function (es) {
       es.forEach(function (e) {
-        if (e.isIntersecting) { mountPreview(e.target); pio.unobserve(e.target); }
+        if (e.isIntersecting) { queue.push(e.target); pio.unobserve(e.target); }
       });
-    }, { rootMargin: '600px 0px 600px 0px' });
+      pump();
+    }, { rootMargin: '180px 0px 180px 0px' });
     previews.forEach(function (h) { pio.observe(h); });
   } else {
     previews.forEach(mountPreview);
@@ -365,7 +375,7 @@
   var rnNote = document.querySelector('.runner__bar .n');
   if (rnFrame) {
     rnFrame.addEventListener('load', function () {
-      if (rnNote) rnNote.textContent = 'his own build · running here';
+      if (rnNote) rnNote.textContent = 'his own build, running here';
     });
   }
 
@@ -605,7 +615,7 @@
       panel.hidden = false;
       panel.dir = ar ? 'rtl' : 'ltr';
       panel.classList.remove('on');
-      titleEl.textContent = ar ? 'دليل القصة · Dimensional Collapse' : 'The story bible · Dimensional Collapse';
+      titleEl.textContent = ar ? 'دليل القصة' : 'The story bible';
       body.innerHTML = '';
       body.scrollTop = 0;
       if (io) io.disconnect();

@@ -144,11 +144,9 @@ html[data-theme="dark"] .sw-moon{transform:translateX(0) scale(1);opacity:1}
 /* hero */
 .hero{position:relative;min-height:100svh;padding:96px 18px 46px;display:flex;flex-direction:column;
   justify-content:center;overflow:hidden;border-bottom:var(--rule)}
-.kicker{display:inline-flex;align-items:center;gap:8px;width:max-content;
-  background:var(--paper-2);border:2px solid var(--line);padding:6px 10px;box-shadow:var(--shadow-sm)}
-.kicker i{width:9px;height:9px;background:var(--coral);border-radius:50%;display:block}
+.kicker{display:inline-flex;align-items:center;width:max-content;color:var(--ink);opacity:.72}
 .hero__title{font-family:var(--disp);margin:22px 0 0;font-size:clamp(64px,15.5vw,220px);
-  line-height:.82;letter-spacing:-.045em}
+  line-height:.82;letter-spacing:-.012em}
 .hero__title .ln{display:block;position:relative}
 .hero__title .hl{font-style:normal;position:relative;display:inline-block;padding:0 .06em;z-index:1}
 .hero__title .hl::before{content:"";position:absolute;inset:.08em -.02em .06em;z-index:-1;
@@ -176,12 +174,47 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 .confetti span{position:absolute;display:block;border:var(--rule)}
 .c1{width:76px;height:76px;border-radius:50%;background:var(--pink);right:8%;top:16%;animation:float1 11s ease-in-out infinite}
 .c2{width:58px;height:58px;background:var(--lilac);right:22%;top:34%;transform:rotate(18deg);animation:float2 13s ease-in-out infinite}
-.c3{width:0;height:0;border:0;border-left:34px solid transparent;border-right:34px solid transparent;border-bottom:58px solid var(--mint);right:6%;bottom:26%;animation:float1 9s ease-in-out infinite reverse}
+.confetti span.c3{width:0;height:0;border:0;border-left:34px solid transparent;border-right:34px solid transparent;border-bottom:58px solid var(--lemon);right:6%;bottom:26%;animation:float1 9s ease-in-out infinite reverse}
 .c4{width:120px;height:26px;background:var(--lemon);right:30%;top:8%;transform:rotate(-14deg);animation:float2 12s ease-in-out infinite}
 .c5{width:44px;height:44px;border-radius:50%;background:var(--coral);left:46%;bottom:12%;animation:float1 10s ease-in-out infinite}
 .c6{width:88px;height:88px;background:repeating-linear-gradient(45deg,var(--line) 0 6px,transparent 6px 14px);right:12%;bottom:8%;border-radius:50%;animation:float2 14s ease-in-out infinite}
 @keyframes float1{50%{transform:translateY(-18px) rotate(9deg)}}
 @keyframes float2{50%{transform:translateY(16px) rotate(-8deg)}}
+
+/* the same shapes again, dropped into the room the first six left empty:
+   one per corner, nothing sitting on a line of type */
+.c7{width:52px;height:52px;border-radius:50%;background:transparent;left:3%;top:6%;
+  animation:float2 12s ease-in-out infinite}
+.c8{width:30px;height:30px;background:var(--lemon);right:30%;bottom:5%;transform:rotate(12deg);
+  animation:float1 10s ease-in-out infinite}
+.c9{width:96px;height:18px;background:var(--mint);left:29%;bottom:6%;transform:rotate(5deg);
+  animation:float2 15s ease-in-out infinite}
+.confetti span.c10{width:0;height:0;border:0;border-left:22px solid transparent;border-right:22px solid transparent;
+  border-top:38px solid var(--coral);right:44%;top:62%;animation:float1 13s ease-in-out infinite reverse}
+.c11{width:26px;height:26px;border-radius:50%;background:var(--coral);left:58%;top:11%;
+  animation:float2 11s ease-in-out infinite}
+.c12{width:62px;height:62px;background:repeating-linear-gradient(45deg,var(--line) 0 5px,transparent 5px 12px);
+  border-radius:50%;left:60%;top:70%;animation:float1 16s ease-in-out infinite}
+
+.c13{width:40px;height:40px;border-radius:50%;background:transparent;left:12%;bottom:6%;
+  animation:float1 12s ease-in-out infinite reverse}
+
+/* story and about get their own three, so the colour carries down the page */
+.story .confetti span{border-color:#0B0B0B}
+.d1{width:64px;height:64px;border-radius:50%;background:var(--lemon);right:4%;top:7%;
+  animation:float1 12s ease-in-out infinite}
+.d2{width:36px;height:36px;background:var(--pink);left:2%;bottom:5%;transform:rotate(-12deg);
+  animation:float2 11s ease-in-out infinite}
+.confetti span.d3{width:0;height:0;border:0;border-left:24px solid transparent;border-right:24px solid transparent;
+  border-bottom:42px solid var(--paper);right:42%;bottom:5%;animation:float1 14s ease-in-out infinite reverse}
+
+.about{position:relative;overflow:hidden}
+.a1{width:84px;height:84px;border-radius:50%;background:var(--pink);left:4%;top:36%;
+  animation:float2 13s ease-in-out infinite}
+.a2{width:44px;height:44px;background:var(--lemon);left:22%;top:60%;transform:rotate(14deg);
+  animation:float1 11s ease-in-out infinite}
+.confetti span.a3{width:0;height:0;border:0;border-left:26px solid transparent;border-right:26px solid transparent;
+  border-bottom:46px solid var(--coral);left:9%;bottom:9%;animation:float2 15s ease-in-out infinite reverse}
 
 /* ticker */
 .ticker{border-bottom:var(--rule);background:var(--lemon);color:#141210;overflow:hidden;padding:9px 0}
@@ -195,7 +228,7 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 .sec__head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;
   padding:64px 18px 22px;border-bottom:var(--rule)}
 .sec__head h2{font-family:var(--disp);margin:0;font-size:clamp(34px,6vw,74px);line-height:.9;
-  letter-spacing:-.035em;text-transform:uppercase}
+  letter-spacing:-.01em;text-transform:uppercase}
 .sec__head p{margin:0 0 6px;max-width:40ch;font-size:15px}
 .sec__head .sec__n{margin-left:auto}
 
@@ -209,19 +242,18 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 .proj--flip{grid-template-columns:1fr minmax(320px,42%)}
 .proj--flip .proj__text{order:2}
 .proj--flip .proj__screen{order:1}
-.proj__num{display:inline-grid;place-items:center;width:52px;height:52px;border-radius:50%;
-  border:var(--rule);background:var(--paper-2);box-shadow:var(--shadow-sm);
-  font-family:var(--disp);font-size:17px;letter-spacing:0}
 .proj__title{font-family:var(--disp);margin:16px 0 0;font-size:clamp(30px,4.6vw,64px);
-  line-height:.92;letter-spacing:-.035em;text-transform:uppercase}
+  line-height:.92;letter-spacing:-.01em;text-transform:uppercase}
 .proj__title em{font-style:normal;position:relative;z-index:1;padding:0 .05em;
   display:inline-block;max-width:100%;color:var(--on-accent-ink)}
 .proj__title em::before{content:"";position:absolute;inset:.1em -.02em .04em;z-index:-1;
   background:var(--lemon);border:2.5px solid var(--line);transform:rotate(-1deg)}
 .proj__desc{margin:16px 0 0;max-width:46ch;font-size:15.5px;line-height:1.55}
-.chips{list-style:none;display:flex;flex-wrap:wrap;gap:7px;padding:0;margin:18px 0 0}
+.chips{list-style:none;display:flex;flex-wrap:wrap;gap:0;padding:0;margin:18px 0 0}
 .chips li{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;
-  border:2px solid var(--line);background:var(--paper-2);padding:4px 8px}
+  color:var(--ink);opacity:.72;margin-right:6px}
+.chips li::after{content:","}
+.chips li:last-child::after{content:""}
 .proj__acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
 
 .screen{position:relative;border:var(--rule);background:#0b0b0d;box-shadow:var(--shadow);overflow:hidden}
@@ -247,7 +279,7 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 .story__wrap{display:grid;grid-template-columns:1fr minmax(280px,40%);gap:clamp(24px,5vw,64px);
   align-items:center;padding:clamp(48px,7vw,96px) 18px}
 .story h2{font-family:var(--disp);margin:0 0 18px;font-size:clamp(34px,6vw,76px);line-height:.9;
-  letter-spacing:-.035em;text-transform:uppercase}
+  letter-spacing:-.01em;text-transform:uppercase}
 .story p{margin:0 0 14px;max-width:52ch;font-size:16px}
 .story__acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
 .story__acts .btn{background:var(--on-accent);color:var(--on-accent-ink);border-color:var(--on-accent-ink);box-shadow:5px 5px 0 var(--on-accent-ink)}
@@ -264,7 +296,7 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 /* about */
 .about{display:grid;grid-template-columns:minmax(280px,38%) 1fr;gap:clamp(24px,5vw,64px);
   padding:clamp(48px,7vw,96px) 18px;border-bottom:var(--rule);background:var(--paper)}
-.about h2{font-family:var(--disp);margin:0;font-size:clamp(34px,6vw,76px);line-height:.9;letter-spacing:-.035em;text-transform:uppercase}
+.about h2{font-family:var(--disp);margin:0;font-size:clamp(34px,6vw,76px);line-height:.9;letter-spacing:-.01em;text-transform:uppercase}
 .about__body p{margin:0 0 16px;max-width:58ch}
 .about__list{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:10px}
 .about__list li{display:grid;grid-template-columns:120px 1fr;gap:14px;padding-bottom:10px;border-bottom:2px dashed var(--line)}
@@ -274,7 +306,7 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 .contact{position:relative;padding:clamp(56px,9vw,120px) 18px;background:var(--coral);color:var(--on-accent);
   border-bottom:var(--rule);overflow:hidden}
 .contact h2{font-family:var(--disp);margin:0;font-size:clamp(40px,9vw,140px);line-height:.86;
-  letter-spacing:-.045em;text-transform:uppercase}
+  letter-spacing:-.012em;text-transform:uppercase}
 .contact p{max-width:46ch;margin:20px 0 0;font-size:17px}
 .contact__acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
 .contact__acts .btn{border-color:var(--on-accent-ink);box-shadow:5px 5px 0 var(--on-accent-ink);background:var(--on-accent);color:var(--on-accent-ink)}
@@ -286,9 +318,7 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 .foot .sp{margin-left:auto}
 
 /* reveal */
-.rv{opacity:0;transform:translateY(26px) rotate(-.6deg);
-  transition:opacity .7s var(--ease),transform .7s var(--ease)}
-.rv.in{opacity:1;transform:none}
+.rv{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){
   .rv{opacity:1;transform:none;transition:none}
   .ticker__run,.confetti span,.hero__scroll{animation:none}
@@ -371,13 +401,30 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
   .confetti .c1,.confetti .c4{display:none}
 }
 
+/* narrow screens: the extra shapes move to the margins, and the sections that
+   turn into one column of text keep none, so nothing lands on a line of type */
+@media(max-width:900px){
+  .confetti span.c3{display:none}
+  .c7{width:34px;height:34px;left:auto;right:4%;top:12%}
+  .c2{right:3%;top:37%}
+  .c8{width:26px;height:26px;right:auto;left:26%;bottom:12%}
+  .c9{width:64px;height:12px;left:10%;right:auto;bottom:4%}
+  .confetti span.c10{right:6%;top:auto;bottom:6%;
+    border-left-width:16px;border-right-width:16px;border-top-width:28px}
+  .c11{width:22px;height:22px;left:4%;top:15%;right:auto}
+  .c12{width:44px;height:44px;left:auto;right:8%;top:22%}
+  .c13{width:30px;height:30px;left:30%;right:auto;bottom:4%}
+  /* a phone puts these sections in one column of text, so they keep none */
+  .story .confetti,.about .confetti{display:none}
+}
+
 /* arabic buttons keep their joined letters */
 .btn[lang="ar"]{font-family:var(--body);letter-spacing:0;text-transform:none;font-size:15.5px;font-weight:700}
 
 .sticker{position:absolute;right:6%;top:34%;width:min(260px,30vw);padding:20px 18px;
   background:var(--paper-2);border:var(--rule);box-shadow:12px 12px 0 var(--line);
   transform:rotate(7deg);display:grid;gap:2px}
-.sticker b{font-family:var(--disp);font-size:clamp(40px,5vw,68px);line-height:.85;letter-spacing:-.04em}
+.sticker b{font-family:var(--disp);font-size:clamp(40px,5vw,68px);line-height:.85;letter-spacing:-.015em}
 .sticker span{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase}
 .sticker em{font-style:normal;font-size:13px;line-height:1.35;margin-top:8px;
   border-top:2px solid var(--line);padding-top:8px}
@@ -439,3 +486,10 @@ html[data-theme="dark"] .hero__title{color:#0B0B0B}
 .proj--slim .proj__screen{max-width:430px;margin-inline:auto;width:100%}
 .proj--slim .proj__title{font-size:clamp(26px,3.6vw,46px)}
 .proj--slim .screen__body{aspect-ratio:390/700}
+
+/* the section rules above recolour every border on a confetti shape, which
+   turns a triangle into a solid box; the triangles keep their own colour */
+.confetti span.c3{border-color:transparent;border-bottom-color:var(--lemon)}
+.confetti span.c10{border-color:transparent;border-top-color:var(--coral)}
+.story .confetti span.d3{border-color:transparent;border-bottom-color:var(--paper)}
+.about .confetti span.a3{border-color:transparent;border-bottom-color:var(--coral)}
