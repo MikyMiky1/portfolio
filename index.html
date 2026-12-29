@@ -9,8 +9,11 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="mem.css">
+<link rel="stylesheet" href="bg.css">
 </head>
 <body>
+
+<canvas id="bg" aria-hidden="true"></canvas>
 
 <div id="intro" aria-hidden="true">
   <div class="intro__word">MIKY <span>MIKX</span></div>
@@ -55,13 +58,13 @@
       <span class="c7"></span><span class="c8"></span><span class="c9"></span>
       <span class="c10"></span><span class="c11"></span><span class="c12"></span><span class="c13"></span>
     </div>
-    <span class="kicker mono">Cairo, computer science, 2026</span>
-    <h1 class="hero__title">
+    <span class="kicker mono" data-safe>Cairo, computer science, 2026</span>
+    <h1 class="hero__title" data-safe>
       <span class="ln"><em class="hl">MIKY</em></span>
       <span class="ln ln--2"><em class="hl hl--lemon">MIKX</em></span>
     </h1>
-    <p class="hero__lede">Seventeen things I built for the browser — games, study pages, a shop that sells to actual customers, a design document that turned into a book.</p>
-    <div class="hero__cta">
+    <p class="hero__lede" data-safe>Seventeen things I built for the browser — games, study pages, a shop that sells to actual customers, a design document that turned into a book.</p>
+    <div class="hero__cta" data-safe>
       <a class="btn btn--ink" href="#work">See the work</a>
       <a class="btn" href="#story">The story bible</a>
       <a class="btn" href="CV-Michael-Emad.pdf" target="_blank" rel="noopener">CV</a>
@@ -78,8 +81,8 @@
 
   <section id="work" class="work">
     <div class="sec__head">
-      <h2>Selected<br>work</h2>
-      <p>Every panel below is the project itself, loaded and running. Press <b>run it</b> to take it full screen.</p>
+      <h2 data-safe>Selected<br>work</h2>
+      <p data-safe>Every panel below is the project itself, loaded and running. Press <b>run it</b> to take it full screen.</p>
       <span class="mono sec__n" id="workCount">—</span>
     </div>
     <div id="projList"></div>
@@ -91,15 +94,15 @@
     </div>
     <div class="story__wrap">
       <div class="rv">
-        <h2>Dimensional<br>Collapse</h2>
-        <p>A roguelite where reality is a weapon: shift between 2D, 3D and 4D, and the dimension you stand in decides what you can kill and what can kill you.</p>
-        <p>The pitch became a full design document — six weapons, a chemistry system, permanent limb loss, twenty perks, a four-year roadmap — and then a 219-page book. Both halves are here: the design document runs like a site, the book opens page by page in either language.</p>
-        <ul class="story__facts">
+        <h2 data-safe>Dimensional<br>Collapse</h2>
+        <p data-safe>A roguelite where reality is a weapon: shift between 2D, 3D and 4D, and the dimension you stand in decides what you can kill and what can kill you.</p>
+        <p data-safe>The pitch became a full design document — six weapons, a chemistry system, permanent limb loss, twenty perks, a four-year roadmap — and then a 219-page book. Both halves are here: the design document runs like a site, the book opens page by page in either language.</p>
+        <ul class="story__facts" data-safe>
           <li><b>219</b> pages, readable with no network</li>
           <li><b>2</b> languages, Arabic right-to-left and English</li>
           <li><b>0</b> images of the book: you are reading the actual PDF</li>
         </ul>
-        <div class="story__acts">
+        <div class="story__acts" data-safe>
           <button class="btn" type="button" data-read="ar" lang="ar" dir="rtl">اقرأها بالعربي</button>
           <button class="btn" type="button" data-read="en">Read it in English</button>
         </div>
@@ -126,12 +129,12 @@
       <span class="a1"></span><span class="a2"></span><span class="a3"></span>
     </div>
     <div class="rv">
-      <h2>About</h2>
+      <h2 data-safe>About</h2>
     </div>
     <div class="about__body rv">
-      <p>I am in my second year of computer science in Cairo. Nearly everything I know came from shipping things that had to survive a phone: a bilingual storefront for a shop that actually sells, a two-player tournament game squeezed into one HTML file, and the study pages I revise from the night before an exam.</p>
-      <p>I care how an interface feels as much as whether it works — the timing on a button, what the screen does while it waits, what happens when something fails.</p>
-      <ul class="about__list">
+      <p data-safe>I am in my second year of computer science in Cairo. Nearly everything I know came from shipping things that had to survive a phone: a bilingual storefront for a shop that actually sells, a two-player tournament game squeezed into one HTML file, and the study pages I revise from the night before an exam.</p>
+      <p data-safe>I care how an interface feels as much as whether it works — the timing on a button, what the screen does while it waits, what happens when something fails.</p>
+      <ul class="about__list" data-safe>
         <li><b>Now</b><span>An inventory system in C++, and a design document that turned into a book.</span></li>
         <li><b>Stack</b><span>JavaScript and canvas, Three.js, CSS, C#, C++, a little Dart.</span></li>
         <li><b>Languages</b><span>Arabic and English, both written into the work rather than bolted on.</span></li>
@@ -148,9 +151,9 @@
     <div class="confetti" aria-hidden="true">
       <span class="c1"></span><span class="c3"></span><span class="c5"></span><span class="c6"></span>
     </div>
-    <h2>Let's make<br>something</h2>
-    <p>Open for work, freelance or a team that ships. I answer email faster than anything else.</p>
-    <div class="contact__acts">
+    <h2 data-safe>Let's make<br>something</h2>
+    <p data-safe>Open for work, freelance or a team that ships. I answer email faster than anything else.</p>
+    <div class="contact__acts" data-safe>
       <a class="btn btn--ink" href="mailto:mikymikx77@gmail.com">mikymikx77@gmail.com</a>
       <a class="btn" href="https://github.com/MikyMiky1" target="_blank" rel="noopener">GitHub</a>
       <a class="btn" href="CV-Michael-Emad.pdf" target="_blank" rel="noopener">CV</a>
@@ -192,5 +195,7 @@
 <script src="bible.js"></script>
 <script src="projects.js"></script>
 <script src="mem.js"></script>
+<script src="three.min.js"></script>
+<script src="bg.js"></script>
 </body>
 </html>

@@ -1,0 +1,9 @@
+/* ── the background layer ────────────────────────────────────────────
+   a canvas anchored to the page, not the viewport: it scrolls with the
+   document, so the shapes hold their place as the page moves. painted
+   under every content layer, so nothing ever draws over text or cards. */
+#bg{
+  position:absolute;top:0;left:0;width:100%;display:block;
+  z-index:0;touch-action:none;pointer-events:none;
+}
+main,.foot{position:relative;z-index:1}
