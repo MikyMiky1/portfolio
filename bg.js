@@ -334,8 +334,8 @@
     return false;
   }
 
-  function fits(x, y, r, placed) {
-    if (hitsZone(x, y, r + PAD)) return false;
+  function fits(x, y, r, placed, pad) {
+    if (hitsZone(x, y, r + (pad === undefined ? PAD : pad))) return false;
     if (hitsObstacle(x, y, r + 0.06)) return false;
     for (var q = 0; q < placed.length; q++) {
       var dx = x - placed[q].x, dy = y - placed[q].y;
@@ -346,7 +346,7 @@
 
   // one shape per cell: search inside the cell first, then a little wider and a
   // little smaller, so a cell full of text still gets a piece beside it
-  function findSpot(bx, by, bw, bh, rMin, rMax, placed, tries) {
+  function findSpot(bx, by, bw, bh, rMin, rMax, placed, tries, pad) {
     for (var t = 0; t < tries; t++) {
       var grow = t < tries * 0.5 ? 0 : (t < tries * 0.8 ? 0.30 : 0.62);
       var shrink = t < tries * 0.5 ? 1 : (t < tries * 0.8 ? 0.86 : 0.70);
@@ -356,7 +356,7 @@
       var y = by + bh * (-grow + fy * (1 + 2 * grow));
       x = Math.min(Math.max(x, -HX + r), HX - r);
       y = Math.min(Math.max(y, -HY + r), HY - r);
-      if (fits(x, y, r, placed)) return { x: x, y: y, r: r };
+      if (fits(x, y, r, placed, pad)) return { x: x, y: y, r: r };
     }
     return null;
   }
@@ -380,42 +380,78 @@
     balls.push(b);
   }
 
+  // a fixed number of pieces for the whole page, whatever the viewport or the
+  // page height: 50, spread by the coverage rule rather than by area
+  var TARGET = 50;
+
+  // pick k entries evenly out of a list, so a fixed count still covers the page
+  function pickEven(list, k) {
+    var out = [];
+    if (!list.length || k <= 0) return out;
+    if (k >= list.length) return list.slice();
+    var step = list.length / k;
+    for (var i = 0; i < k; i++) out.push(list[Math.floor(i * step)]);
+    return out;
+  }
+
   // scatter the field over the whole page in one pass: no gathering, no
   // settling, no visible entrance. the first frame is the final layout.
   function layout() {
     clearField();
     var placed = [];
-    var cy, cx;
+    var qi, ry, rx, i;
 
-    // the field the page already had: dense where the page is busy
-    // half the pieces: twice the area per cell, half the radius below
-    var cell = 3.82;
-    var cols = Math.max(3, Math.round(2 * HX / cell));
-    var rows = Math.max(3, Math.round(2 * HY / cell));
-    var cw = 2 * HX / cols, ch = 2 * HY / rows;
-    for (cy = 0; cy < rows; cy++) {
-      for (cx = 0; cx < cols; cx++) {
-        var bx = -HX + cx * cw, by = -HY + cy * ch;
-        if (inQuiet(bx + cw / 2, by + ch / 2)) continue;
-        var spot = findSpot(bx, by, cw, ch, 0.12, 0.33, placed, 26);
-        if (spot) addBall(spot, placed);
-      }
-    }
-
-    // the quiet panels: small pieces, one every other cell, never a crowd
-    for (var qi = 0; qi < quiet.length; qi++) {
+    // the quiet panels get their small share first, so they stay quieter:
+    // two small pieces each, from that panel's own cells
+    for (qi = 0; qi < quiet.length; qi++) {
       var q = quiet[qi];
       var qc = 3.9;
       var qcols = Math.max(1, Math.round((q.x1 - q.x0) / qc));
       var qrows = Math.max(1, Math.round((q.y1 - q.y0) / qc));
       var qw = (q.x1 - q.x0) / qcols, qh = (q.y1 - q.y0) / qrows;
-      for (var ry = 0; ry < qrows; ry++) {
-        for (var rx = 0; rx < qcols; rx++) {
+      var panel = [];
+      for (ry = 0; ry < qrows; ry++) {
+        for (rx = 0; rx < qcols; rx++) {
           if ((qi * 5 + ry * 3 + rx) % 2 === 1) continue;
-          var qs = findSpot(q.x0 + rx * qw, q.y0 + ry * qh, qw, qh, 0.075, 0.135, placed, 24);
-          if (qs) addBall(qs, placed);
+          panel.push({ x: q.x0 + rx * qw, y: q.y0 + ry * qh, w: qw, h: qh });
         }
       }
+      var got = 0;
+      var order = pickEven(panel, 2);
+      for (i = 0; i < panel.length && got < 2; i++) {
+        if (order.indexOf(panel[i]) === -1) order.push(panel[i]);
+      }
+      for (i = 0; i < order.length && got < 2; i++) {
+        var qs = findSpot(order[i].x, order[i].y, order[i].w, order[i].h, 0.075, 0.135, placed, 30, 0.12);
+        if (qs) { addBall(qs, placed); got++; }
+      }
+    }
+
+    // then the rest of the 50, evenly across everything that is not a quiet panel
+    var cell = 3.82;
+    var cols = Math.max(3, Math.round(2 * HX / cell));
+    var rows = Math.max(3, Math.round(2 * HY / cell));
+    var cw = 2 * HX / cols, ch = 2 * HY / rows;
+    var cells = [], used = [];
+    for (var cy = 0; cy < rows; cy++) {
+      for (var cx = 0; cx < cols; cx++) {
+        var bx = -HX + cx * cw, by = -HY + cy * ch;
+        used.push(false);
+        if (inQuiet(bx + cw / 2, by + ch / 2)) continue;
+        cells.push({ x: bx, y: by, w: cw, h: ch, idx: used.length - 1 });
+      }
+    }
+    var want = Math.max(0, TARGET - balls.length);
+    var picked = pickEven(cells, want);
+    for (i = 0; i < picked.length; i++) {
+      var spot = findSpot(picked[i].x, picked[i].y, picked[i].w, picked[i].h, 0.12, 0.33, placed, 26);
+      if (spot) { addBall(spot, placed); used[picked[i].idx] = true; }
+    }
+    // if a picked cell had no room, top up from the cells that were skipped
+    for (i = 0; i < cells.length && balls.length < TARGET; i++) {
+      if (used[cells[i].idx]) continue;
+      var spare = findSpot(cells[i].x, cells[i].y, cells[i].w, cells[i].h, 0.12, 0.33, placed, 18);
+      if (spare) { addBall(spare, placed); used[cells[i].idx] = true; }
     }
 
     applyTheme(document.documentElement.getAttribute("data-theme") === "dark");
