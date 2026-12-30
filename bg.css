@@ -2,6 +2,12 @@
    a canvas anchored to the page, not the viewport: it scrolls with the
    document, so the shapes hold their place as the page moves. painted
    under every content layer, so nothing ever draws over text or cards. */
+/* the fills of the page's own colour blocks, painted one layer under the
+   canvas: same colour, same place, but now the field rolls in front of them
+   instead of being hidden behind the block */
+#bg-under{position:absolute;top:0;left:0;width:100%;height:0;z-index:0;pointer-events:none}
+#bg-under>div{position:absolute;left:0;width:100%}
+
 #bg{
   position:absolute;top:0;left:0;width:100%;display:block;
   z-index:0;touch-action:none;pointer-events:none;

@@ -159,6 +159,116 @@
   var rects = [];
   var PAD = 0.34;
 
+  // the flat shapes the page already draws (confetti, stickers) are solid:
+  // they are read out of the DOM as boxes on the same plane, so a thrown
+  // shape bounces off them instead of sliding through
+  var obstacles = [];
+  var OB_SEL = ".confetti > span";
+
+  // sections that paint their own fill: the fill moves one layer down, under
+  // the canvas, so the field can roll across it instead of being hidden behind
+  // the block. the colour is unchanged; only the layer it is painted on moves.
+  var bands = [];
+  var BAND_SEL = ".proj, .story, .contact, .about, .ticker";
+
+  // the panels that read as quiet: a few small pieces, never a dense field
+  var quiet = [];
+  var QUIET_SEL = ".about, .contact, .story";
+
+  function pxToWorldX(px) { return (px / W * 2 - 1) * HX; }
+  function pxToWorldY(px) { return (1 - px / H * 2) * HY; }
+
+  function measureObstacles() {
+    var sx = window.pageXOffset || 0, sy = window.pageYOffset || 0;
+    var els = document.querySelectorAll(OB_SEL);
+    obstacles.length = 0;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) < 0.05) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8) continue;
+      // the element's own box (not its rotated bounds) plus the angle it is
+      // drawn at, so a rotated square is solid where it actually looks solid
+      var w = el.offsetWidth, h = el.offsetHeight;
+      if (w < 4 || h < 4) { w = r.width; h = r.height; }
+      var ang = 0;
+      var m = cs.transform;
+      if (m && m !== "none") {
+        var v = m.match(/matrix\(([^)]+)\)/);
+        if (v) {
+          var p = v[1].split(",");
+          ang = Math.atan2(parseFloat(p[1]), parseFloat(p[0]));
+        }
+      }
+      var cx = r.left + r.width / 2 + sx;
+      var cy = r.top + r.height / 2 + sy;
+      var hw = w / 2 / K, hh = h / 2 / K;
+      obstacles.push({
+        cx: pxToWorldX(cx), cy: pxToWorldY(cy),
+        hw: hw, hh: hh,
+        cos: Math.cos(ang), sin: Math.sin(ang),
+        rad: Math.sqrt(hw * hw + hh * hh)
+      });
+    }
+  }
+
+  // closest approach between a circle and one static box, in the box's frame
+  function obstacleHit(ob, x, y, rr) {
+    var dx = x - ob.cx, dy = y - ob.cy;
+    if (Math.abs(dx) > ob.rad + rr || Math.abs(dy) > ob.rad + rr) return null;
+    var lx = dx * ob.cos + dy * ob.sin;
+    var ly = -dx * ob.sin + dy * ob.cos;
+    var qx = Math.max(-ob.hw, Math.min(ob.hw, lx));
+    var qy = Math.max(-ob.hh, Math.min(ob.hh, ly));
+    var ex = lx - qx, ey = ly - qy;
+    var d = Math.sqrt(ex * ex + ey * ey);
+    if (d >= rr) return null;
+    var nx, ny, pen;
+    if (d > 1e-6) { nx = ex / d; ny = ey / d; pen = rr - d; }
+    else {
+      // centre inside the box: leave by the shortest way out
+      var px = ob.hw - Math.abs(lx), py = ob.hh - Math.abs(ly);
+      if (px < py) { nx = lx < 0 ? -1 : 1; ny = 0; pen = px + rr; }
+      else { nx = 0; ny = ly < 0 ? -1 : 1; pen = py + rr; }
+    }
+    return { x: nx * ob.cos - ny * ob.sin, y: nx * ob.sin + ny * ob.cos, pen: pen };
+  }
+
+  function hitsObstacle(x, y, rr) {
+    for (var i = 0; i < obstacles.length; i++) if (obstacleHit(obstacles[i], x, y, rr)) return true;
+    return false;
+  }
+
+  // one band per filled section, sized to it, painted under the canvas
+  function syncBands() {
+    var under = document.getElementById("bg-under");
+    if (!under) return;
+    var els = document.querySelectorAll(BAND_SEL);
+    if (bands.length !== els.length) {
+      for (var b = 0; b < bands.length; b++) if (bands[b].el.parentNode) bands[b].el.parentNode.removeChild(bands[b].el);
+      bands.length = 0;
+      for (var k = 0; k < els.length; k++) {
+        var d = document.createElement("div");
+        under.appendChild(d);
+        bands.push({ el: d, sec: els[k], base: els[k].__bgBase || (els[k].__bgBase = getComputedStyle(els[k]).backgroundColor) });
+      }
+    }
+    var sy = window.pageYOffset || 0;
+    for (var i = 0; i < bands.length; i++) {
+      var rec = bands[i];
+      if (rec.sec !== els[i]) { rec.sec = els[i]; rec.base = els[i].__bgBase || (els[i].__bgBase = getComputedStyle(els[i]).backgroundColor); }
+      // the row's own tint wins when it sets one, so a theme flip keeps up
+      var tint = getComputedStyle(rec.sec).getPropertyValue("--tint").trim();
+      rec.el.style.background = tint || rec.base;
+      var r = rec.sec.getBoundingClientRect();
+      rec.el.style.top = Math.round(r.top + sy) + "px";
+      rec.el.style.height = Math.round(r.height) + "px";
+      // and the section itself stops painting it, so the field shows through
+      rec.sec.style.backgroundColor = "transparent";
+    }
+  }
+
   function buildZones() {
     rects.length = 0;
     var sx = window.pageXOffset || 0, sy = window.pageYOffset || 0;
@@ -202,47 +312,111 @@
     shadowMaterials.length = 0;
   }
 
+  function buildQuiet() {
+    quiet.length = 0;
+    var sx = window.pageXOffset || 0, sy = window.pageYOffset || 0;
+    var els = document.querySelectorAll(QUIET_SEL);
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (r.height < 40) continue;
+      quiet.push({
+        x0: pxToWorldX(r.left + sx), x1: pxToWorldX(r.left + r.width + sx),
+        y1: pxToWorldY(r.top + sy), y0: pxToWorldY(r.top + r.height + sy)
+      });
+    }
+  }
+
+  function inQuiet(x, y) {
+    for (var i = 0; i < quiet.length; i++) {
+      var q = quiet[i];
+      if (x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1) return true;
+    }
+    return false;
+  }
+
+  function fits(x, y, r, placed) {
+    if (hitsZone(x, y, r + PAD)) return false;
+    if (hitsObstacle(x, y, r + 0.06)) return false;
+    for (var q = 0; q < placed.length; q++) {
+      var dx = x - placed[q].x, dy = y - placed[q].y;
+      if (Math.sqrt(dx * dx + dy * dy) < (r + placed[q].r) * 1.12) return false;
+    }
+    return true;
+  }
+
+  // one shape per cell: search inside the cell first, then a little wider and a
+  // little smaller, so a cell full of text still gets a piece beside it
+  function findSpot(bx, by, bw, bh, rMin, rMax, placed, tries) {
+    for (var t = 0; t < tries; t++) {
+      var grow = t < tries * 0.5 ? 0 : (t < tries * 0.8 ? 0.30 : 0.62);
+      var shrink = t < tries * 0.5 ? 1 : (t < tries * 0.8 ? 0.86 : 0.70);
+      var r = Math.max(0.14, (rMin + Math.pow(rnd(), 1.7) * (rMax - rMin)) * shrink);
+      var fx = 0.16 + rnd() * 0.68, fy = 0.16 + rnd() * 0.68;
+      var x = bx + bw * (-grow + fx * (1 + 2 * grow));
+      var y = by + bh * (-grow + fy * (1 + 2 * grow));
+      x = Math.min(Math.max(x, -HX + r), HX - r);
+      y = Math.min(Math.max(y, -HY + r), HY - r);
+      if (fits(x, y, r, placed)) return { x: x, y: y, r: r };
+    }
+    return null;
+  }
+
+  function addBall(spot, placed) {
+    placed.push(spot);
+    var spec = {
+      r: spot.r, x: spot.x, y: spot.y,
+      z: 0,
+      base: PALETTE[Math.floor(rnd() * PALETTE.length)],
+      pat: PATTERNS[Math.floor(rnd() * PATTERNS.length)]
+    };
+    var b = makeBall(spec);
+    b.group.position.copy(b.pos);
+    b.home = new T.Vector3(spot.x, spot.y, 0);
+    b.phase = rnd() * Math.PI * 2;
+    b.orbitR = 0.45 + rnd() * 0.65;
+    b.orbitW = 0.20 + rnd() * 0.16;
+    b.pos.z = ZMIN + rnd() * (ZMAX - ZMIN);
+    b.vel.set(Math.cos(b.phase + 1.57) * 0.45, Math.sin(b.phase + 1.57) * 0.45, 0);
+    balls.push(b);
+  }
+
   // scatter the field over the whole page in one pass: no gathering, no
   // settling, no visible entrance. the first frame is the final layout.
   function layout() {
     clearField();
+    var placed = [];
+    var cy, cx;
+
+    // the field the page already had: dense where the page is busy
     var cell = 2.7;
     var cols = Math.max(3, Math.round(2 * HX / cell));
     var rows = Math.max(3, Math.round(2 * HY / cell));
     var cw = 2 * HX / cols, ch = 2 * HY / rows;
-    var placed = [];
-    for (var cy = 0; cy < rows; cy++) {
-      for (var cx = 0; cx < cols; cx++) {
-        var r = 0.24 + Math.pow(rnd(), 1.7) * 0.42;
-        var x = -HX + cx * cw + cw * (0.16 + rnd() * 0.68);
-        var y = -HY + cy * ch + ch * (0.16 + rnd() * 0.68);
-        x = Math.min(Math.max(x, -HX + r), HX - r);
-        y = Math.min(Math.max(y, -HY + r), HY - r);
-        if (hitsZone(x, y, r + PAD)) continue;
-        var clash = false;
-        for (var q = 0; q < placed.length; q++) {
-          var dx = x - placed[q].x, dy = y - placed[q].y;
-          if (Math.sqrt(dx * dx + dy * dy) < (r + placed[q].r) * 1.12) { clash = true; break; }
-        }
-        if (clash) continue;
-        placed.push({ x: x, y: y, r: r });
-        var spec = {
-          r: r, x: x, y: y,
-          z: 0,
-          base: PALETTE[Math.floor(rnd() * PALETTE.length)],
-          pat: PATTERNS[Math.floor(rnd() * PATTERNS.length)]
-        };
-        var b = makeBall(spec);
-        b.group.position.copy(b.pos);
-        b.home = new T.Vector3(x, y, 0);
-        b.phase = rnd() * Math.PI * 2;
-        b.orbitR = 0.45 + rnd() * 0.65;
-        b.orbitW = 0.20 + rnd() * 0.16;
-        b.pos.z = ZMIN + rnd() * (ZMAX - ZMIN);
-        b.vel.set(Math.cos(b.phase + 1.57) * 0.45, Math.sin(b.phase + 1.57) * 0.45, 0);
-        balls.push(b);
+    for (cy = 0; cy < rows; cy++) {
+      for (cx = 0; cx < cols; cx++) {
+        var bx = -HX + cx * cw, by = -HY + cy * ch;
+        if (inQuiet(bx + cw / 2, by + ch / 2)) continue;
+        var spot = findSpot(bx, by, cw, ch, 0.24, 0.66, placed, 26);
+        if (spot) addBall(spot, placed);
       }
     }
+
+    // the quiet panels: small pieces, one every other cell, never a crowd
+    for (var qi = 0; qi < quiet.length; qi++) {
+      var q = quiet[qi];
+      var qc = 3.1;
+      var qcols = Math.max(1, Math.round((q.x1 - q.x0) / qc));
+      var qrows = Math.max(1, Math.round((q.y1 - q.y0) / qc));
+      var qw = (q.x1 - q.x0) / qcols, qh = (q.y1 - q.y0) / qrows;
+      for (var ry = 0; ry < qrows; ry++) {
+        for (var rx = 0; rx < qcols; rx++) {
+          if ((qi * 5 + ry * 3 + rx) % 2 === 1) continue;
+          var qs = findSpot(q.x0 + rx * qw, q.y0 + ry * qh, qw, qh, 0.15, 0.27, placed, 24);
+          if (qs) addBall(qs, placed);
+        }
+      }
+    }
+
     applyTheme(document.documentElement.getAttribute("data-theme") === "dark");
   }
 
@@ -316,6 +490,19 @@
       // inside the slab: bounce off the back and the front layer, never out
       if (b.pos.z < ZMIN) { b.pos.z = ZMIN; if (b.vel.z < 0) b.vel.z = -b.vel.z * REST; }
       if (b.pos.z > ZMAX) { b.pos.z = ZMAX; if (b.vel.z > 0) b.vel.z = -b.vel.z * REST; }
+
+      // the page's own flat shapes are solid: bounce off them, never through
+      for (var oi = 0; oi < obstacles.length; oi++) {
+        var oh = obstacleHit(obstacles[oi], b.pos.x, b.pos.y, b.r);
+        if (!oh) continue;
+        b.pos.x += oh.x * oh.pen;
+        b.pos.y += oh.y * oh.pen;
+        var vn = b.vel.x * oh.x + b.vel.y * oh.y;
+        if (vn < 0) {
+          b.vel.x -= (1 + REST) * vn * oh.x;
+          b.vel.y -= (1 + REST) * vn * oh.y;
+        }
+      }
     }
 
     for (i = 0; i < balls.length; i++) {
@@ -437,7 +624,7 @@
     return document.documentElement.getAttribute("data-theme") === "dark";
   }
   if (window.MutationObserver) {
-    new MutationObserver(function () { applyTheme(currentDark()); })
+    new MutationObserver(function () { applyTheme(currentDark()); syncBands(); })
       .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   }
   applyTheme(currentDark());
@@ -460,6 +647,9 @@
     camera.left = -HX; camera.right = HX; camera.top = HY; camera.bottom = -HY;
     camera.updateProjectionMatrix();
     buildZones();
+    buildQuiet();
+    measureObstacles();
+    syncBands();
     for (var i = 0; i < balls.length; i++) {
       var b = balls[i];
       b.pos.x = Math.min(Math.max(b.pos.x, -HX + b.r), HX - b.r);
@@ -526,6 +716,11 @@
   }
   requestAnimationFrame(frame);
 
+  // the page's flat shapes float on their own keyframes: keep their solid
+  // bodies on top of them, a few times a second, without reading the DOM
+  // every frame
+  setInterval(function () { measureObstacles(); }, 400);
+
   // the page grows after boot: projects render, fonts land. re-fit if it did
   [900, 2000, 4000].forEach(function (ms) {
     setTimeout(function () {
@@ -554,6 +749,11 @@
       return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
     },
     scatter: scatter,
+    obstacles: function () { return obstacles.length; },
+    bands: function () { return bands.length; },
+    near: function (x, y, rr) { return hitsObstacle(x, y, rr); },
+    obs: function () { return obstacles.map(function (o) { return { x: o.cx, y: o.cy, hw: o.hw, hh: o.hh, rad: o.rad }; }); },
+    poke: function (i, vx, vy) { balls[i].vel.set(vx, vy, 0); },
     theme: function (dark) {
       document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
       themeLabel.textContent = dark ? "Dark" : "Light";
