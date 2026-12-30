@@ -230,7 +230,24 @@
         '<button class="screen__off" type="button" data-off="' + p.key + '" aria-label="stop using this preview">✕</button>';
       if (p.live) acts += '<a class="btn" href="' + p.live + '" target="_blank" rel="noopener">Open the live site</a>';
       if (p.book) acts += '<button class="btn" type="button" data-read="en">Open the book</button>';
-      art.innerHTML =
+
+      /* the strip of panel colour above and below the card is empty, so two
+         small shapes live there: alternating corners, and never the panel's
+         own colour, or they would vanish into it */
+      var tintName = (p.tint || '').replace('var(--', '').replace(')', '');
+      var accents = ['lemon', 'pink', 'lilac', 'coral'].filter(function (c) { return c !== tintName; });
+      var colA = accents[i % accents.length], colB = accents[(i + 1) % accents.length];
+      var colC = accents[(i + 2) % accents.length];
+      var kindA = ['dot', 'sq', 'ring', 'bar'][i % 4], kindB = ['sq', 'ring', 'bar', 'dot'][i % 4];
+      var kindC = ['ring', 'bar', 'dot', 'sq'][i % 4];
+      var flip = i % 2 === 0;
+      var drops = '<div class="confetti" aria-hidden="true">' +
+        '<span class="w w--' + kindA + (flip ? ' w--l' : ' w--r') + '" style="--c:var(--' + colA + ');top:8px"></span>' +
+        '<span class="w w--' + kindB + (flip ? ' w--l' : ' w--r') + '" style="--c:var(--' + colB + ');bottom:8px"></span>' +
+        '<span class="w w--' + kindC + ' w--gap' + (flip ? '' : ' w--gap-r') + '" style="--c:var(--' + colC + ')"></span>' +
+        '</div>';
+
+      art.innerHTML = drops +
         '<div class="proj__text rv">' +
           '<h2 class="proj__title"><em>' + p.title + '</em></h2>' +
           '<p class="proj__desc">' + p.desc + '</p>' +
@@ -661,5 +678,74 @@
     });
   })();
 
+  /* ── the shapes lean away from the pointer ──────────────────────
+     one handler for the whole page, never one per shape: the pointer is
+     written down once, and a single frame moves whichever shapes are inside
+     the radius. The offset rides in a custom property, so the slow float
+     keeps running underneath it and nothing else about the page is touched.
+     A finger gets the same thing on tap, which never blocks a scroll. */
+  (function () {
+    var els = $$('.confetti span');
+    if (!els.length || reduce) return;
+
+    var REACH = 150, PUSH = 22, touchTimer = 0;
+    var px = 0, py = 0, queued = false, spots = null, stale = true;
+
+    var measure = function () {
+      var sx = window.pageXOffset, sy = window.pageYOffset;
+      spots = els.map(function (el) {
+        var r = el.getBoundingClientRect();
+        return [el, r.left + r.width / 2 + sx, r.top + r.height / 2 + sy, r.width];
+      });
+      stale = false;
+    };
+
+    var frame = function () {
+      queued = false;
+      if (stale) measure();
+      var cx = px + window.pageXOffset, cy = py + window.pageYOffset;
+      for (var i = 0; i < spots.length; i++) {
+        var el = spots[i][0];
+        var dx = cx - spots[i][1], dy = cy - spots[i][2];
+        var d = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (d < REACH) {
+          /* a small shape is only nudged a little: it lives in a narrow strip,
+             and the one in the gutter has a card on either side of it */
+          var cap = el.classList.contains('w--gap') ? 10 : PUSH;
+          var f = (1 - d / REACH) * Math.min(cap, Math.max(10, spots[i][3]));
+          el.style.setProperty('--px', (dx / d * f).toFixed(1) + 'px');
+          el.style.setProperty('--py', (dy / d * f).toFixed(1) + 'px');
+        } else if (el.style.getPropertyValue('--px')) {
+          el.style.setProperty('--px', '0px');
+          el.style.setProperty('--py', '0px');
+        }
+      }
+    };
+
+    var queue = function () {
+      if (!queued) { queued = true; requestAnimationFrame(frame); }
+    };
+    var rest = function () { px = -9999; py = -9999; queue(); };
+
+    addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'touch') return;
+      px = e.clientX; py = e.clientY; queue();
+    }, { passive: true });
+
+    /* a tap pushes the shapes around it, then they drift back. pointerdown
+       does not claim the gesture, so a scroll that starts there still scrolls. */
+    addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'touch') return;
+      px = e.clientX; py = e.clientY; queue();
+      clearTimeout(touchTimer);
+      touchTimer = setTimeout(rest, 700);
+    }, { passive: true });
+
+    addEventListener('pointerout', function (e) { if (!e.relatedTarget) rest(); }, { passive: true });
+    addEventListener('resize', function () { stale = true; }, { passive: true });
+    addEventListener('scroll', function () { stale = true; }, { passive: true });
+    addEventListener('load', function () { stale = true; });
+    setTimeout(function () { stale = true; }, 1400);
+  })();
 
 })();

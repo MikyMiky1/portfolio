@@ -498,3 +498,66 @@ html[data-theme="dark"] .hero__title .hl::before{inset:-.09em -.07em -.11em}
 .confetti span.c10{border-color:transparent;border-top-color:var(--coral)}
 .story .confetti span.d3{border-color:transparent;border-bottom-color:var(--paper)}
 .about .confetti span.a3{border-color:transparent;border-bottom-color:var(--coral)}
+
+/* ── the shapes move out of the hero ──────────────────────────────
+   his note: they were all crowded in the same place. Every panel already
+   owns a strip of its own colour above and below the card that nothing
+   else uses, and the work heading has a band above it. Small shapes go
+   there, same vocabulary, same slow float. Nothing sits on a line of
+   type, a button, a link, a card or a frame. */
+.sec__head{position:relative;overflow:hidden}
+.proj .confetti{z-index:0}
+.confetti span.w{position:absolute;display:block;width:20px;height:20px;border-radius:2px;
+  background:var(--c,var(--lemon));border:2px solid var(--line);
+  animation:drift2 14s ease-in-out infinite}
+/* the strip a small shape lives in is 34px on a phone, so it drifts a
+   little instead of the hero's full 18px swing: it must never reach the card */
+@keyframes drift1{50%{transform:translateY(-7px) rotate(7deg)}}
+@keyframes drift2{50%{transform:translateY(6px) rotate(-6deg)}}
+.confetti span.w--l{left:14px}
+.confetti span.w--r{right:14px}
+.confetti span.w--dot{border-radius:50%;animation:drift1 12s ease-in-out infinite}
+.confetti span.w--sq{rotate:14deg;animation:drift2 15s ease-in-out infinite}
+.confetti span.w--ring{background:transparent;border-radius:50%;animation:drift1 13s ease-in-out infinite}
+.confetti span.w--bar{width:34px;height:8px;border-radius:1px;animation:drift2 16s ease-in-out infinite}
+
+/* the band above "selected work" */
+.confetti span.w--h1{width:38px;height:38px;border-radius:50%;background:transparent;
+  left:46%;top:12px;animation:drift1 12s ease-in-out infinite}
+.confetti span.w--h2{width:22px;height:22px;background:var(--lemon);rotate:16deg;
+  left:58%;top:26px;animation:drift2 15s ease-in-out infinite}
+.confetti span.w--h3{width:0;height:0;border:0;border-left:15px solid transparent;
+  border-right:15px solid transparent;border-bottom:26px solid var(--coral);
+  right:9%;top:14px;animation:drift1 13s ease-in-out infinite reverse}
+.confetti span.w--h4{width:26px;height:26px;border-radius:50%;background:var(--lilac);
+  left:5%;top:14px;animation:drift2 13s ease-in-out infinite}
+
+/* the gutter between the card and the frame is empty on a wide screen, so a
+   third shape floats there. A phone turns the panel into one column, so it
+   has no gutter and the shape is not there at all. */
+.confetti span.w--gap{display:none}
+@media(min-width:901px){
+  .confetti span.w--gap{display:block;top:50%;margin-top:-12px;
+    left:calc(42% + 26px);width:24px;height:24px}
+  .confetti span.w--gap-r{left:auto;right:calc(42% + 26px)}
+}
+
+/* the push rides on its own property, so the float animation on transform
+   is left alone and the two add up instead of fighting */
+.confetti span{translate:var(--px,0px) var(--py,0px);
+  transition:translate .45s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:reduce){.confetti span{transition:none}}
+
+@media(max-width:620px){
+  /* a phone has less room above the heading and in the panel strips */
+  .confetti span.w{width:16px;height:16px}
+  .confetti span.w--bar{width:26px;height:7px}
+  .confetti span.w--ring{width:18px;height:18px}
+  .confetti span.w--l{left:8px}
+  .confetti span.w--r{right:8px}
+  .confetti span.w--h1{width:26px;height:26px;left:41%;top:8px}
+  .confetti span.w--h2{width:16px;height:16px;left:auto;right:33%;top:14px}
+  .confetti span.w--h3{border-left-width:11px;border-right-width:11px;
+    border-bottom-width:19px;right:8%;top:10px}
+  .confetti span.w--h4{width:20px;height:20px;left:5%;top:10px}
+}
