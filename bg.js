@@ -350,7 +350,7 @@
     for (var t = 0; t < tries; t++) {
       var grow = t < tries * 0.5 ? 0 : (t < tries * 0.8 ? 0.30 : 0.62);
       var shrink = t < tries * 0.5 ? 1 : (t < tries * 0.8 ? 0.86 : 0.70);
-      var r = Math.max(0.14, (rMin + Math.pow(rnd(), 1.7) * (rMax - rMin)) * shrink);
+      var r = Math.max(0.07, (rMin + Math.pow(rnd(), 1.7) * (rMax - rMin)) * shrink);
       var fx = 0.16 + rnd() * 0.68, fy = 0.16 + rnd() * 0.68;
       var x = bx + bw * (-grow + fx * (1 + 2 * grow));
       var y = by + bh * (-grow + fy * (1 + 2 * grow));
@@ -388,7 +388,8 @@
     var cy, cx;
 
     // the field the page already had: dense where the page is busy
-    var cell = 2.7;
+    // half the pieces: twice the area per cell, half the radius below
+    var cell = 3.82;
     var cols = Math.max(3, Math.round(2 * HX / cell));
     var rows = Math.max(3, Math.round(2 * HY / cell));
     var cw = 2 * HX / cols, ch = 2 * HY / rows;
@@ -396,7 +397,7 @@
       for (cx = 0; cx < cols; cx++) {
         var bx = -HX + cx * cw, by = -HY + cy * ch;
         if (inQuiet(bx + cw / 2, by + ch / 2)) continue;
-        var spot = findSpot(bx, by, cw, ch, 0.24, 0.66, placed, 26);
+        var spot = findSpot(bx, by, cw, ch, 0.12, 0.33, placed, 26);
         if (spot) addBall(spot, placed);
       }
     }
@@ -404,14 +405,14 @@
     // the quiet panels: small pieces, one every other cell, never a crowd
     for (var qi = 0; qi < quiet.length; qi++) {
       var q = quiet[qi];
-      var qc = 3.1;
+      var qc = 3.9;
       var qcols = Math.max(1, Math.round((q.x1 - q.x0) / qc));
       var qrows = Math.max(1, Math.round((q.y1 - q.y0) / qc));
       var qw = (q.x1 - q.x0) / qcols, qh = (q.y1 - q.y0) / qrows;
       for (var ry = 0; ry < qrows; ry++) {
         for (var rx = 0; rx < qcols; rx++) {
           if ((qi * 5 + ry * 3 + rx) % 2 === 1) continue;
-          var qs = findSpot(q.x0 + rx * qw, q.y0 + ry * qh, qw, qh, 0.15, 0.27, placed, 24);
+          var qs = findSpot(q.x0 + rx * qw, q.y0 + ry * qh, qw, qh, 0.075, 0.135, placed, 24);
           if (qs) addBall(qs, placed);
         }
       }
