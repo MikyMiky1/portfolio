@@ -350,7 +350,7 @@
     for (var t = 0; t < tries; t++) {
       var grow = t < tries * 0.5 ? 0 : (t < tries * 0.8 ? 0.30 : 0.62);
       var shrink = t < tries * 0.5 ? 1 : (t < tries * 0.8 ? 0.86 : 0.70);
-      var r = Math.max(0.07, (rMin + Math.pow(rnd(), 1.7) * (rMax - rMin)) * shrink);
+      var r = Math.max(0.14, (rMin + Math.pow(rnd(), 1.7) * (rMax - rMin)) * shrink);
       var fx = 0.16 + rnd() * 0.68, fy = 0.16 + rnd() * 0.68;
       var x = bx + bw * (-grow + fx * (1 + 2 * grow));
       var y = by + bh * (-grow + fy * (1 + 2 * grow));
@@ -382,7 +382,7 @@
 
   // a fixed number of pieces for the whole page, whatever the viewport or the
   // page height: 50, spread by the coverage rule rather than by area
-  var TARGET = 50;
+  var TARGET = 70;
 
   // pick k entries evenly out of a list, so a fixed count still covers the page
   function pickEven(list, k) {
@@ -422,7 +422,7 @@
         if (order.indexOf(panel[i]) === -1) order.push(panel[i]);
       }
       for (i = 0; i < order.length && got < 2; i++) {
-        var qs = findSpot(order[i].x, order[i].y, order[i].w, order[i].h, 0.075, 0.135, placed, 30, 0.12);
+        var qs = findSpot(order[i].x, order[i].y, order[i].w, order[i].h, 0.15, 0.27, placed, 30, 0.12);
         if (qs) { addBall(qs, placed); got++; }
       }
     }
@@ -444,13 +444,13 @@
     var want = Math.max(0, TARGET - balls.length);
     var picked = pickEven(cells, want);
     for (i = 0; i < picked.length; i++) {
-      var spot = findSpot(picked[i].x, picked[i].y, picked[i].w, picked[i].h, 0.12, 0.33, placed, 26);
+      var spot = findSpot(picked[i].x, picked[i].y, picked[i].w, picked[i].h, 0.24, 0.66, placed, 26);
       if (spot) { addBall(spot, placed); used[picked[i].idx] = true; }
     }
     // if a picked cell had no room, top up from the cells that were skipped
     for (i = 0; i < cells.length && balls.length < TARGET; i++) {
       if (used[cells[i].idx]) continue;
-      var spare = findSpot(cells[i].x, cells[i].y, cells[i].w, cells[i].h, 0.12, 0.33, placed, 18);
+      var spare = findSpot(cells[i].x, cells[i].y, cells[i].w, cells[i].h, 0.24, 0.66, placed, 18);
       if (spare) { addBall(spare, placed); used[cells[i].idx] = true; }
     }
 
