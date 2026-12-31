@@ -955,6 +955,10 @@
     pickCam.top = halfViewH; pickCam.bottom = -halfViewH;
     pickCam.position.y = halfPageH - (sy + viewH / 2) / pxPerUnit;
     pickCam.updateProjectionMatrix();
+    // the pick camera is not in the scene, so no render updates its world
+    // matrix for it. without this the ray is measured from the middle of the
+    // page, not from where the window is, and a press on a shape finds nothing.
+    pickCam.updateMatrixWorld();
   }
 
   function rebuildForViewport() {
