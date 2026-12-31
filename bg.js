@@ -25,11 +25,19 @@
   // chunk canvases that sit in the document. a phone never has to hold more
   // than one of them, and the browser scrolls the slices itself.
   var sliceLayer = document.getElementById("bg");
-  var glCanvas = document.createElement("canvas");
-  var renderer = new T.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true });
-  renderer.setClearAlpha(0);
-  renderer.outputColorSpace = T.SRGBColorSpace;
-  renderer.setPixelRatio(1);
+  var glCanvas = null;
+  var renderer = null;
+  // the renderer is built once the slice geometry is known, because smoothing
+  // is a choice about the drawing buffer: at two or more device pixels to the
+  // css pixel the edges are already smooth, and multisampling then only buys
+  // fill. it stays on for a screen that draws the field near one pixel a unit.
+  function makeRenderer(ratio) {
+    glCanvas = document.createElement("canvas");
+    renderer = new T.WebGLRenderer({ canvas: glCanvas, antialias: ratio < 2.5, alpha: true });
+    renderer.setClearAlpha(0);
+    renderer.outputColorSpace = T.SRGBColorSpace;
+    renderer.setPixelRatio(1);
+  }
 
   var scene = new T.Scene();
   // orthographic, and the window onto the page: the frustum is the visible
@@ -47,6 +55,18 @@
   var pxPerUnit = BASE_K;                    // pixels per world unit
   var halfPageW = 6, halfPageH = 3.6, halfViewH = 3.6;   // half the page, half the window
   var ZMIN = -0.34, ZMAX = 0.34;     // the slab: back layer, front layer
+
+  // how much of the window tall one slice is, and how far past the window a
+  // slice is kept drawn and ready for a flick
+  var SLICE_FRAC = 0.55;
+  var MARGIN_FRAC = 0.18;
+
+  // the field's own cadence. the drift moves a piece about one css pixel a
+  // display frame at most, so a new set of pixels every other frame is the same
+  // motion to the eye; anything faster than a drift (a thrown shape, a shape in
+  // the hand) puts it straight back to every frame.
+  var DRIFT_MS = 1000 / 30;
+  var BUSY_SPEED = 2.6;   // world units a second: above any drift, under any throw
 
   var viewW = 0, pageH = 0, viewH = 0;
   var TAU = Math.PI * 2;
@@ -792,18 +812,31 @@
     slices.length = 0;
   }
 
-  function buildSlices() {
+  // a slice is shorter than the window on purpose. what a frame costs is every
+  // slice the window touches, drawn whole, so the total comes to about one
+  // window plus one slice: at half a window tall that is one and a half
+  // screens of pixels a frame instead of two and a bit. still never taller
+  // than a buffer a phone can allocate (the 8192px clamp forced the old canvas).
+  function sliceMetrics() {
     var dpr0 = window.devicePixelRatio || 1;
-    // a slice about one screen tall, never taller than a buffer a phone can
-    // actually allocate (the 8192px clamp is what forced the old fixed canvas)
-    var chTarget = Math.max(560, Math.min(1500, viewH));
+    var chTarget = Math.max(320, Math.min(1200, viewH * SLICE_FRAC));
     var budget = 3.0e6;
-    pxRatio = Math.max(1, Math.min(dpr0, 3, Math.sqrt(budget / Math.max(1, viewW * chTarget)), 4096 / chTarget, 4096 / viewW));
-    sliceDevH = Math.max(64, Math.round(chTarget * pxRatio));
-    sliceH = sliceDevH / pxRatio;                 // css height of a slice
-    viewDevW = Math.max(64, Math.round(viewW * pxRatio));
-    var cssW = viewDevW / pxRatio;
+    var ratio = Math.max(1, Math.min(dpr0, 3, Math.sqrt(budget / Math.max(1, viewW * chTarget)), 4096 / chTarget, 4096 / viewW));
+    return {
+      chTarget: chTarget, ratio: ratio,
+      devH: Math.max(64, Math.round(chTarget * ratio)),
+      devW: Math.max(64, Math.round(viewW * ratio))
+    };
+  }
 
+  function buildSlices() {
+    var m = sliceMetrics();
+    pxRatio = m.ratio;
+    sliceDevH = m.devH;
+    sliceH = sliceDevH / pxRatio;                 // css height of a slice
+    viewDevW = m.devW;
+    var cssW = viewDevW / pxRatio;
+    sliceMargin = Math.round(Math.max(90, Math.min(240, viewH * MARGIN_FRAC)));
 
     renderer.setSize(viewDevW, sliceDevH, false);
 
@@ -862,31 +895,41 @@
     }
   }
 
-  function drawSlices() {
-    if (!slices.length) return;
+  // the two bands of slices that matter this instant: the ones the window shows,
+  // and the ones it could show after a flick, which are kept drawn and ready
+  function sliceBands() {
     var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
-    var first = Math.max(0, Math.floor((sy - sliceMargin) / sliceH));
-    var last = Math.min(slices.length - 1, Math.floor((sy + viewH + sliceMargin) / sliceH));
+    var n = slices.length - 1;
+    return {
+      sy: sy,
+      seen: [Math.max(0, Math.floor(sy / sliceH)), Math.min(n, Math.floor((sy + viewH) / sliceH))],
+      near: [Math.max(0, Math.floor((sy - sliceMargin) / sliceH)), Math.min(n, Math.floor((sy + viewH + sliceMargin) / sliceH))]
+    };
+  }
+
+  // one slice, whole, through its own camera
+  function drawSlice(i) {
+    var c = slices[i];
+    reserveSlice(c);
+    if (!c.ctx) return;
+    var top = i * sliceH, bot = top + sliceH;
     var half = (sliceH / 2) / pxPerUnit;
-    for (var i = 0; i < slices.length; i++) {
-      var c = slices[i];
-      if (i < first || i > last) {
-        if (c.live) freeSlice(c);
-        continue;
-      }
-      reserveSlice(c);
-      if (!c.ctx) continue;
-      var top = i * sliceH, bot = top + sliceH;
-      camera.left = -halfPageW; camera.right = halfPageW;
-      camera.top = half; camera.bottom = -half;
-      camera.position.y = halfPageH - (top + sliceH / 2) / pxPerUnit;
-      camera.updateProjectionMatrix();
-      cullForSlice(top, bot);
-      renderer.setViewport(0, 0, viewDevW, sliceDevH);
-      renderer.render(scene, camera);
-      c.ctx.clearRect(0, 0, viewDevW, sliceDevH);
-      c.ctx.drawImage(glCanvas, 0, 0);
-    }
+    camera.left = -halfPageW; camera.right = halfPageW;
+    camera.top = half; camera.bottom = -half;
+    camera.position.y = halfPageH - (top + sliceH / 2) / pxPerUnit;
+    camera.updateProjectionMatrix();
+    cullForSlice(top, bot);
+    renderer.setViewport(0, 0, viewDevW, sliceDevH);
+    renderer.render(scene, camera);
+    c.ctx.clearRect(0, 0, viewDevW, sliceDevH);
+    c.ctx.drawImage(glCanvas, 0, 0);
+  }
+
+  // draw every slice in a range. the whole range is drawn from one state of the
+  // field, so a shape that straddles two slices meets itself at the edge
+  function drawRange(from, to) {
+    if (!slices.length) return;
+    for (var i = from; i <= to; i++) drawSlice(i);
   }
 
   // the camera a pointer is measured against: the window, not a slice
@@ -913,10 +956,22 @@
       b.pos.y = Math.min(Math.max(b.pos.y, -halfPageH + b.r), halfPageH - b.r);
       b.group.position.copy(b.pos);
     }
-    drawSlices();
+    var g = sliceBands();
+    lastSeen = g.seen; lastNear = g.near;
+    drawRange(g.near[0], g.near[1]);
   }
 
   var last = 0, manual = false, clock = 0;
+  var sinceDraw = 0, lastSeen = null, lastNear = null;
+
+  // is anything in the field moving faster than a drift? a shape in the hand
+  // counts: it is being followed, and it has to answer every frame
+  function fieldBusy() {
+    if (heldPiece) return true;
+    var t = BUSY_SPEED * BUSY_SPEED;
+    for (var i = 0; i < pieces.length; i++) if (pieces[i].vel.lengthSq() > t) return true;
+    return false;
+  }
   var spinWant = new T.Vector3(), spinQ = new T.Quaternion(), spinId = new T.Quaternion();
 
   function advanceWorld(dt) {
@@ -949,14 +1004,39 @@
     if (!last) last = now;
     var dt = Math.min((now - last) / 1000, 0.05);
     last = now;
-    if (!manual) advanceWorld(dt);
-    drawSlices();
+
+    var g = sliceBands();
+    // a slice out of reach gives its pixels back straight away
+    for (var i = 0; i < slices.length; i++) {
+      if ((i < g.near[0] || i > g.near[1]) && slices[i].live) freeSlice(slices[i]);
+    }
+    // the bands moving is the one thing that cannot wait: a slice about to be
+    // seen is drawn now, from the same state as the slices already on screen,
+    // so a shape crossing its edge meets itself there
+    var moved = !lastSeen || g.seen[0] !== lastSeen[0] || g.seen[1] !== lastSeen[1] ||
+                !lastNear || g.near[0] !== lastNear[0] || g.near[1] !== lastNear[1];
+    lastSeen = g.seen; lastNear = g.near;
+
+    sinceDraw += dt * 1000;
+    // the field does not have to repaint every display frame: while everything
+    // is drifting, a repaint lands every DRIFT_MS. the slices sit in the page,
+    // so the browser still scrolls them every frame whatever the field is doing.
+    // the time that passed while frames were skipped still goes into the world,
+    // so the drift keeps its own speed and its own path, sampled less often.
+    if (manual || moved || fieldBusy() || sinceDraw >= DRIFT_MS) {
+      if (!manual) advanceWorld(Math.min(sinceDraw, 50) / 1000);
+      // the slices the window shows, unless a band just moved: then every slice
+      // near it, so nothing that is about to be seen is left from another instant
+      drawRange(moved ? g.near[0] : g.seen[0], moved ? g.near[1] : g.seen[1]);
+      sinceDraw = 0;
+    }
     requestAnimationFrame(drawFrame);
   }
 
   // boot: measurePage the page, reshuffle the field across all of it, start drifting
   textBlocks = Array.prototype.slice.call(document.querySelectorAll("[data-safe]"));
   measurePage();
+  makeRenderer(sliceMetrics().ratio);
   rebuildForViewport();
   placeField();
   function refitPage() {
@@ -1012,6 +1092,13 @@
       return { n: slices.length, ch: sliceH, chdev: sliceDevH, wdev: viewDevW, dpr: pxRatio, live: live, band: sliceMargin };
     },
     scale: function () { return pxPerUnit; },
+    cadence: function () {
+      var a = renderer ? renderer.getContext().getContextAttributes() : null;
+      return {
+        driftMs: Math.round(DRIFT_MS * 10) / 10, busy: fieldBusy(), antialias: a ? !!a.antialias : null,
+        seen: lastSeen, near: lastNear, sinceDraw: Math.round(sinceDraw)
+      };
+    },
     viewport: function () { return { w: viewW, h: viewH, dpr: pxRatio, pageH: pageH, pxPerUnit: pxPerUnit }; },
     reshuffle: reshuffle,
     solidShapes: function () { return solidShapes.length; },
