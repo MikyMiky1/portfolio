@@ -965,9 +965,9 @@
     rebuildForViewport();
     if (Math.abs(pageH - before) > 40 || Math.abs(pxPerUnit - beforeK) > 0.5) placeField();
   }
-  window.addEventListener("rebuildForViewport", refitPage);
+  window.addEventListener("resize", refitPage);
   window.addEventListener("orientationchange", refitPage);
-  if (window.visualViewport) window.visualViewport.addEventListener("rebuildForViewport", refitPage);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", refitPage);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitPage);
   requestAnimationFrame(drawFrame);
 
