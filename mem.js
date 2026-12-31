@@ -189,11 +189,70 @@
   try { if (window.matchMedia && matchMedia('(pointer: coarse)').matches) root.classList.add('is-touch'); } catch (e) {}
   if (themeBtn) themeBtn.addEventListener('click', swapTheme);
 
-  /* ── intro ──────────────────────────────────────────────────────── */
+  /* ── the heavy files, fetched only when they are needed ──────────
+     projects.js carries every site he built inside the page and bible.js
+     carries the book: eight megabytes between them, and the page used to
+     wait for all of it before it could paint. They load on demand now - the
+     sites once the page is up, the book when the story section comes close
+     or the reader is opened. Nothing else about the page changed. */
+  var loading = {};
+  var failedAt = {};
+  var loadScript = function (src) {
+    if (loading[src]) return loading[src];
+    /* a file that just failed is not asked for again on every scroll: one
+       attempt, then a quiet gap, then it may try once more */
+    if (failedAt[src] && Date.now() - failedAt[src] < 15000) {
+      return Promise.reject(new Error('could not load ' + src));
+    }
+    loading[src] = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = function () { delete failedAt[src]; resolve(); };
+      s.onerror = function () {
+        delete loading[src];
+        failedAt[src] = Date.now();
+        reject(new Error('could not load ' + src));
+      };
+      document.head.appendChild(s);
+    });
+    return loading[src];
+  };
+  var loadSites = function () {
+    if (window.__SITES) return Promise.resolve();
+    return loadScript('projects.js');
+  };
+  var loadBook = function () {
+    if (window.pdfjsLib && window.__BIBLE_B64) return Promise.resolve();
+    return Promise.all([loadScript('pdf.min.js'), loadScript('bible.js')]);
+  };
+
+  /* ── intro ──────────────────────────────────────────────────────
+     He asked for the MIKY MIKX panel to hold for three to five seconds
+     while the page fills itself in. It is a flat hold: three seconds from
+     the moment this file runs, then it lifts. It never waits on a file, so
+     a slow connection or a missing one cannot leave it over the page, and
+     the sites carry on downloading behind it. */
   var intro = $('#intro');
   if (intro) {
-    setTimeout(function () { intro.classList.add('gone'); }, 620);
-    setTimeout(function () { if (intro && intro.parentNode) intro.parentNode.removeChild(intro); }, 1500);
+    var lifted = false;
+    var lift = function () {
+      if (lifted) return;
+      lifted = true;
+      setTimeout(function () {
+        if (!intro || !intro.parentNode) return;
+        intro.classList.add('gone');
+        setTimeout(function () { if (intro.parentNode) intro.parentNode.removeChild(intro); }, 900);
+      }, 3000);
+    };
+    lift();
+    /* the sites start downloading after the first paint, not before it */
+    var afterPaint = function () { loadSites().catch(function () {}); };
+    if (window.requestAnimationFrame) {
+      requestAnimationFrame(function () { requestAnimationFrame(afterPaint); });
+    } else {
+      setTimeout(afterPaint, 60);
+    }
   }
 
   /* ── ticker ─────────────────────────────────────────────────────── */
@@ -314,29 +373,45 @@
     var key = holder.dataset.preview;
     var p = byKey[key];
     if (!p) return;
-    var f = document.createElement('iframe');
-    f.setAttribute('title', p.title + ', running');
-    f.setAttribute('loading', 'lazy');
-    f.setAttribute('scrolling', 'no');
-    /* size it before it loads, so the site measures the viewport it keeps */
-    var box = boxOf(key);
-    f.style.width = box[0] + 'px';
-    f.style.height = box[1] + 'px';
-    f.style.transformOrigin = '0 0';
-    var w0 = holder.clientWidth || 700;
-    f.style.transform = 'scale(' + (w0 / box[0]).toFixed(4) + ')';
-    holder.appendChild(f);
-    mounted.push(holder);
-    if (p.live && !p.embed) { f.src = p.live; }
-    else if (window.__SITES && window.__SITES[key]) { f.srcdoc = window.__SITES[key]; }
-    else if (p.live) { f.src = p.live; }
-    else { return; }
-    if (p.play === 'space') {
-      f.addEventListener('load', function () { demoKey(key); });
-      setTimeout(function () { demoKey(key); }, 1200);
-    }
-    var ph = holder.querySelector('.ph');
-    if (ph) setTimeout(function () { if (ph.parentNode) ph.parentNode.removeChild(ph); }, 900);
+
+    /* the frame is only built once its code is here. A site that lives
+       somewhere else needs nothing; one carried inside projects.js waits for
+       that file, and if it never comes the panel says so instead of sitting
+       on "loading" for good. */
+    var token = (holder.__mk || 0) + 1;
+    holder.__mk = token;
+    var build = function () {
+      if (!holder.dataset.mounted || holder.__mk !== token) return;
+      var f = document.createElement('iframe');
+      f.setAttribute('title', p.title + ', running');
+      f.setAttribute('loading', 'lazy');
+      f.setAttribute('scrolling', 'no');
+      /* size it before it loads, so the site measures the viewport it keeps */
+      var box = boxOf(key);
+      f.style.width = box[0] + 'px';
+      f.style.height = box[1] + 'px';
+      f.style.transformOrigin = '0 0';
+      var w0 = holder.clientWidth || 700;
+      f.style.transform = 'scale(' + (w0 / box[0]).toFixed(4) + ')';
+      holder.appendChild(f);
+      mounted.push(holder);
+      if (p.live && !p.embed) { f.src = p.live; }
+      else if (window.__SITES && window.__SITES[key]) { f.srcdoc = window.__SITES[key]; }
+      else if (p.live) { f.src = p.live; }
+      else { return; }
+      if (p.play === 'space') {
+        f.addEventListener('load', function () { demoKey(key); });
+        setTimeout(function () { demoKey(key); }, 1200);
+      }
+      var ph = holder.querySelector('.ph');
+      if (ph) setTimeout(function () { if (ph.parentNode) ph.parentNode.removeChild(ph); }, 900);
+    };
+
+    if (p.live || (window.__SITES && window.__SITES[key])) { build(); return; }
+    loadSites().then(build, function () {
+      var ph = holder.querySelector('.ph');
+      if (ph) ph.textContent = p.title + ' needs a connection to open here';
+    });
   };
 
   /* ── when a preview is built, and when it is let go ───────────────
@@ -468,8 +543,17 @@
     fitRunner();
     rnFrame.removeAttribute('srcdoc');
     rnFrame.removeAttribute('src');
-    if (p.live) { rnFrame.src = p.live; }
-    else if (window.__SITES && window.__SITES[key]) { rnFrame.srcdoc = window.__SITES[key]; }
+    var open = function () {
+      if (shown !== key) return;              /* closed again while it loaded */
+      if (p.live) { rnFrame.src = p.live; }
+      else if (window.__SITES && window.__SITES[key]) { rnFrame.srcdoc = window.__SITES[key]; }
+    };
+    if (p.live || (window.__SITES && window.__SITES[key])) { open(); }
+    else {
+      loadSites().then(open, function () {
+        if (rnNote) rnNote.textContent = 'this one needs a connection to open';
+      });
+    }
     if (rnClose) rnClose.focus({ preventScroll: true });
   };
 
@@ -569,6 +653,21 @@
   var yr = $('#footYear');
   if (yr) yr.textContent = String(new Date().getFullYear());
 
+  /* the story section invites the book, so the book starts coming down once
+     that section is a screen away: by the time a thumb reaches the button the
+     pages are already here instead of arriving after the press */
+  var story = $('#story');
+  if (story && 'IntersectionObserver' in window) {
+    var bringBook = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        bringBook.disconnect();
+        loadBook().catch(function () {});
+      });
+    }, { rootMargin: '600px 0px 600px 0px' });
+    bringBook.observe(story);
+  }
+
   /* ── the story bible, read in place ───────────────────────────────
      The PDF is carried inside the page (bible.js) and drawn page
      by page by pdf.js as you reach it, so it opens from a folder on a
@@ -609,8 +708,11 @@
     const ensure = () => {
       if (doc) return Promise.resolve(doc);
       if (boot) return boot;
-      if (!window.pdfjsLib || !window.__BIBLE_B64) return Promise.reject(new Error('no pdf engine'));
-      boot = (async () => {
+      /* the book is four megabytes of PDF plus the pdf engine, so it is only
+         fetched when someone actually opens it. A failed fetch clears itself
+         so the next press tries again instead of failing forever. */
+      boot = loadBook().then(async () => {
+        if (!window.pdfjsLib || !window.__BIBLE_B64) throw new Error('no pdf engine');
         const raw = atob(window.__BIBLE_B64);
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -618,7 +720,7 @@
         pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
         doc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
         return doc;
-      })();
+      }).catch(err => { boot = null; throw err; });
       return boot;
     };
 
