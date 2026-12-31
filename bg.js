@@ -134,6 +134,12 @@
     shadow.renderOrder = 0;
     outline.renderOrder = 1;
     body.renderOrder = 2;
+    // three's own frustum test is replaced by an explicit one per slice, in
+    // page pixels with the shape's full extent, so a piece that crosses a slice
+    // edge is drawn by both slices and never dropped by either
+    shadow.frustumCulled = false;
+    outline.frustumCulled = false;
+    body.frustumCulled = false;
     scene.add(g);
 
     ballMeshes.push(body);
@@ -833,48 +839,46 @@
     c.canvas.height = 1;
   }
 
-  // every slice that can be seen this frame is drawn through its own camera,
-  // but only the part of it that is on screen plus a margin: the field costs
-  // about one screen of pixels a frame, however long the page is. a slice that
-  // is out of reach holds no pixels at all.
-  var BAND = 260;                    // css px drawn above and below the screen
+  // every slice that can be seen this frame is drawn whole, through its own
+  // camera, into its own canvas: a slice far from the screen holds no pixels at
+  // all, so a long page costs no more memory than a short one.
+  var BAND = 200;                    // css px of slack above and below the screen
+
+  // a piece is drawn by a slice when its whole body, ring and shadow reach into
+  // that slice. measured in page pixels, so it does not depend on the camera.
+  function showForSlice(top, bot) {
+    for (var i = 0; i < balls.length; i++) {
+      var b = balls[i];
+      var pageY = (HY - b.pos.y) * K;
+      var reach = b.r * K + 0.26 * K;
+      b.group.visible = (pageY + reach >= top && pageY - reach <= bot);
+    }
+  }
 
   function renderChunks() {
     if (!chunks.length) return;
     var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
-    var winTop = Math.max(0, sy - BAND);
-    var winBot = Math.min(H, sy + VH + BAND);
-    var first = Math.max(0, Math.floor(winTop / CH));
-    var last = Math.min(chunks.length - 1, Math.max(first, Math.ceil(winBot / CH) - 1));
+    var first = Math.max(0, Math.floor((sy - BAND) / CH));
+    var last = Math.min(chunks.length - 1, Math.floor((sy + VH + BAND) / CH));
+    var half = (CH / 2) / K;
     for (var i = 0; i < chunks.length; i++) {
       var c = chunks[i];
       if (i < first || i > last) {
         if (c.live) releaseChunk(c);
         continue;
       }
-      var top = Math.max(i * CH, winTop);
-      var bot = Math.min((i + 1) * CH, winBot);
-      if (bot - top < 1) {
-        if (c.live) releaseChunk(c);
-        continue;
-      }
       allocChunk(c);
       if (!c.ctx) continue;
-      var dTop = Math.round((top - i * CH) * ND);
-      var dBot = Math.round((bot - i * CH) * ND);
-      var dH = Math.max(1, Math.min(CHDEV - dTop, dBot - dTop));
-      if (dTop < 0) dTop = 0;
-      var yTop = HY - top / K;
-      var yBot = HY - bot / K;
-      var half = (yTop - yBot) / 2;
+      var top = i * CH, bot = top + CH;
       camera.left = -HX; camera.right = HX;
       camera.top = half; camera.bottom = -half;
-      camera.position.y = (yTop + yBot) / 2;
+      camera.position.y = HY - (top + CH / 2) / K;
       camera.updateProjectionMatrix();
-      renderer.setViewport(0, CHDEV - dTop - dH, WDEV, dH);
+      showForSlice(top, bot);
+      renderer.setViewport(0, 0, WDEV, CHDEV);
       renderer.render(scene, camera);
-      c.ctx.clearRect(0, dTop, WDEV, dH);
-      c.ctx.drawImage(gl, 0, CHDEV - dTop - dH, WDEV, dH, 0, dTop, WDEV, dH);
+      c.ctx.clearRect(0, 0, WDEV, CHDEV);
+      c.ctx.drawImage(gl, 0, 0);
     }
   }
 
