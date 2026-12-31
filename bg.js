@@ -10,17 +10,23 @@
   renderer.outputColorSpace = T.SRGBColorSpace;
 
   var scene = new T.Scene();
-  // orthographic, mapped to the whole document: one world unit is a fixed
-  // number of pixels, so the shapes keep their size down the page
+  // orthographic, and the window onto the page: the frustum is the visible
+  // slice of the document, so one world unit is always K css pixels and the
+  // shapes keep their size and their shape on any screen
   var camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   var CAM_Z = 20;
   camera.position.set(0, 0, CAM_Z);
   camera.lookAt(0, 0, 0);
 
-  var K = 118;                       // pixels per world unit
-  var HX = 6, HY = 3.6, ZMIN = -0.34, ZMAX = 0.34;   // the slab: back layer, front layer
+  // K is the number of css pixels one world unit covers. It follows the width
+  // of the window: the same piece takes the same share of a 390 phone as of a
+  // 1440 desktop, instead of 0.66 world units meaning 156 px on every screen.
+  var BASE_K = 118, BASE_W = 1440, K_MIN = 0.30, K_MAX = 1.20;
+  var K = BASE_K;                    // pixels per world unit
+  var HX = 6, HY = 3.6, HYW = 3.6;   // half the page, half the window
+  var ZMIN = -0.34, ZMAX = 0.34;     // the slab: back layer, front layer
 
-  var W = 0, H = 0, DPR = 1;
+  var W = 0, H = 0, VH = 0, DPR = 1;
 
   var INK_LIGHT = 0x0B0B0B;
   var INK_DARK = 0xF2EFEA;
@@ -669,20 +675,38 @@
   // ---------------------------------------------------------------- render
   function measure() {
     W = document.documentElement.clientWidth || window.innerWidth;
-    H = Math.max(document.documentElement.scrollHeight, window.innerHeight);
-    HX = (W / 2) / K;
+    VH = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
+    H = Math.max(document.documentElement.scrollHeight, VH);
+    K = BASE_K * Math.min(K_MAX, Math.max(K_MIN, W / BASE_W));
+    HX = (W / 2) / K;                // the page, in world units
     HY = (H / 2) / K;
+    HYW = (VH / 2) / K;              // the window, in world units
+  }
+
+  // the canvas is fixed to the window, so the camera walks down the page as it
+  // scrolls: a piece stays on its spot of the page, but the buffer never has to
+  // be taller than the screen. a page-tall buffer runs past the driver's
+  // renderbuffer limit (8192 px on most phones), gets clamped, and is then
+  // stretched into the box, which is what turned circles into tall ovals.
+  function followScroll() {
+    var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
+    camera.position.y = HY - (sy + VH / 2) / K;
   }
 
   function resize() {
-    // a page-tall buffer: keep the pixel ratio at 1 once the page gets long
-    DPR = Math.min(window.devicePixelRatio || 1, H > 2400 ? 1 : 2);
     measure();
+    // one screen of pixels, drawn at the device's own ratio: sharp at every
+    // width, and never more pixels than the phone can fill comfortably
+    var dpr = window.devicePixelRatio || 1;
+    var budget = Math.sqrt(3.0e6 / Math.max(1, W * VH));
+    DPR = Math.max(1, Math.min(dpr, 3, budget));
     renderer.setPixelRatio(DPR);
-    renderer.setSize(W, H, false);
-    canvas.style.height = H + "px";
-    camera.left = -HX; camera.right = HX; camera.top = HY; camera.bottom = -HY;
+    renderer.setSize(W, VH, false);
+    canvas.style.width = W + "px";
+    canvas.style.height = VH + "px";
+    camera.left = -HX; camera.right = HX; camera.top = HYW; camera.bottom = -HYW;
     camera.updateProjectionMatrix();
+    followScroll();
     buildZones();
     buildQuiet();
     measureObstacles();
@@ -728,6 +752,7 @@
     var dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     if (!manual) advance(dt);
+    followScroll();
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
@@ -737,20 +762,17 @@
   measure();
   resize();
   layout();
-  window.addEventListener("resize", function () {
-    var before = H;
+  function refit() {
+    var before = H, beforeK = K;
     measure();
     resize();
-    if (Math.abs(H - before) > 40) layout();
-  });
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(function () {
-      var before = H;
-      measure();
-      resize();
-      if (Math.abs(H - before) > 40) layout();
-    });
+    if (Math.abs(H - before) > 40 || Math.abs(K - beforeK) > 0.5) layout();
   }
+  window.addEventListener("resize", refit);
+  window.addEventListener("orientationchange", refit);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", refit);
+  window.addEventListener("scroll", followScroll, { passive: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
   requestAnimationFrame(frame);
 
   // the page's flat shapes float on their own keyframes: keep their solid
@@ -759,14 +781,7 @@
   setInterval(function () { measureObstacles(); }, 400);
 
   // the page grows after boot: projects render, fonts land. re-fit if it did
-  [900, 2000, 4000].forEach(function (ms) {
-    setTimeout(function () {
-      var before = H;
-      measure();
-      resize();
-      if (Math.abs(H - before) > 40) layout();
-    }, ms);
-  });
+  [900, 2000, 4000].forEach(function (ms) { setTimeout(refit, ms); });
 
   // hook for the recorder
   window.__bg = {
@@ -783,8 +798,11 @@
     },
     project: function (i) {
       var v = balls[i].pos.clone().project(camera);
-      return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
+      var sy = window.pageYOffset || 0;
+      return { x: (v.x * 0.5 + 0.5) * W, y: sy + (-v.y * 0.5 + 0.5) * VH };
     },
+    scale: function () { return K; },
+    viewport: function () { return { w: W, h: VH, dpr: DPR }; },
     scatter: scatter,
     obstacles: function () { return obstacles.length; },
     bands: function () { return bands.length; },
