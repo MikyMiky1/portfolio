@@ -339,25 +339,77 @@
     if (ph) setTimeout(function () { if (ph.parentNode) ph.parentNode.removeChild(ph); }, 900);
   };
 
+  /* ── when a preview is built, and when it is let go ───────────────
+     A panel is built two screens before it can be seen, so it is already
+     running when it arrives and there is no wait to watch, and it is only
+     let go once it is three screens away, so scrolling back to it never
+     shows a reload. Between those two it stays up, warm, whatever it costs:
+     a live site is a live site, and memory is cheaper than a blank panel. */
+  var AHEAD = '200% 0px 200% 0px';
+  var KEEP = '300% 0px 300% 0px';
+
+  /* how far a panel is from the screen, in px, so the nearest one is built first */
+  var distanceTo = function (el) {
+    var r = el.getBoundingClientRect();
+    var vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    if (r.bottom < 0) return -r.bottom;
+    if (r.top > vh) return r.top - vh;
+    return 0;
+  };
+
   /* one preview at a time. Seventeen live sites mounting together is what
      used to lock the page up when the work section came into view. */
   var queue = [], pumping = false;
   var pump = function () {
     if (pumping || !queue.length) return;
+    /* nearest first: the panel about to arrive is built before one further off,
+       so a fast flick still finds the one under it already running */
+    queue.sort(function (a, b) { return distanceTo(a) - distanceTo(b); });
     pumping = true;
     var next = queue.shift();
     mountPreview(next);
     setTimeout(function () { pumping = false; pump(); }, 420);
   };
+  var request = function (el) {
+    if (!el || el.dataset.mounted || queue.indexOf(el) !== -1) return;
+    queue.push(el);
+    pump();
+  };
+
+  /* take a preview down: the document goes, so the site actually stops instead
+     of idling behind a hidden frame, and the placeholder comes back so the panel
+     is never an empty box while it is being rebuilt */
+  var unmountPreview = function (holder) {
+    if (!holder || !holder.dataset.mounted) return;
+    var f = holder.querySelector('iframe');
+    if (f) {
+      f.removeAttribute('srcdoc');
+      f.removeAttribute('src');
+      if (f.parentNode) f.parentNode.removeChild(f);
+    }
+    delete holder.dataset.mounted;
+    var at = mounted.indexOf(holder);
+    if (at > -1) mounted.splice(at, 1);
+    var q = queue.indexOf(holder);
+    if (q > -1) queue.splice(q, 1);
+    if (!holder.querySelector('.ph')) {
+      var p = byKey[holder.dataset.preview];
+      var ph = document.createElement('div');
+      ph.className = 'ph';
+      ph.textContent = 'loading ' + (p ? p.title : 'this one');
+      holder.appendChild(ph);
+    }
+  };
+
   var previews = $$('[data-preview]');
   if ('IntersectionObserver' in window) {
-    var pio = new IntersectionObserver(function (es) {
-      es.forEach(function (e) {
-        if (e.isIntersecting) { queue.push(e.target); pio.unobserve(e.target); }
-      });
-      pump();
-    }, { rootMargin: '180px 0px 180px 0px' });
-    previews.forEach(function (h) { pio.observe(h); });
+    var near = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) request(e.target); });
+    }, { rootMargin: AHEAD });
+    var far = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (!e.isIntersecting) unmountPreview(e.target); });
+    }, { rootMargin: KEEP });
+    previews.forEach(function (h) { near.observe(h); far.observe(h); });
   } else {
     previews.forEach(mountPreview);
   }
