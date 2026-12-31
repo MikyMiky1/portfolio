@@ -1,7 +1,9 @@
 /* ── the background layer ────────────────────────────────────────────
-   a canvas anchored to the page, not the viewport: it scrolls with the
-   document, so the shapes hold their place as the page moves. painted
-   under every content layer, so nothing ever draws over text or cards. */
+   a canvas the size of the window, not of the document: the camera walks
+   down the page as it scrolls, so the shapes still hold their place, but
+   the buffer stays one screen tall and is never clamped or stretched by
+   the phone's driver. painted under every content layer, so nothing ever
+   draws over text or cards. */
 /* the fills of the page's own colour blocks, painted one layer under the
    canvas: same colour, same place, but now the field rolls in front of them
    instead of being hidden behind the block */
@@ -9,7 +11,7 @@
 #bg-under>div{position:absolute;left:0;width:100%}
 
 #bg{
-  position:absolute;top:0;left:0;width:100%;display:block;
+  position:fixed;top:0;left:0;width:100%;height:100%;display:block;
   z-index:0;touch-action:none;pointer-events:none;
 }
 main,.foot{position:relative;z-index:1}
