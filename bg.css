@@ -1,17 +1,30 @@
 /* ── the background layer ────────────────────────────────────────────
-   a canvas the size of the window, not of the document: the camera walks
-   down the page as it scrolls, so the shapes still hold their place, but
-   the buffer stays one screen tall and is never clamped or stretched by
-   the phone's driver. painted under every content layer, so nothing ever
-   draws over text or cards. */
+   the field lives in the document, not in the window: every piece is an
+   element at its own place on the page, so the browser scrolls it with the
+   content. there is no camera to keep in step with the scroll and no frame
+   where the field can be drawn at an offset the page is not showing.
+   painted under every content layer, so nothing ever draws over text or
+   cards. */
 /* the fills of the page's own colour blocks, painted one layer under the
-   canvas: same colour, same place, but now the field rolls in front of them
+   field: same colour, same place, but now the field rolls in front of them
    instead of being hidden behind the block */
 #bg-under{position:absolute;top:0;left:0;width:100%;height:0;z-index:0;pointer-events:none}
 #bg-under>div{position:absolute;left:0;width:100%}
 
-#bg{
-  position:fixed;top:0;left:0;width:100%;height:100%;display:block;
-  z-index:0;touch-action:none;pointer-events:none;
+#bg-field{
+  position:absolute;top:0;left:0;width:100%;height:0;
+  z-index:0;pointer-events:none;
+  --ringw:1.2px;--shx:6px;--shy:6px;
 }
+#bg-field .bgp{
+  position:absolute;top:0;left:0;border-radius:50%;
+  will-change:transform;
+  box-shadow:0 0 0 var(--ringw) var(--rc,#0B0B0B), var(--shx) var(--shy) 0 0 var(--sc,#0B0B0B);
+}
+#bg-field .bgp__b{
+  position:absolute;inset:0;display:block;border-radius:50%;
+  background-size:100% 100%;background-repeat:no-repeat;
+  will-change:transform;
+}
+#bg-field .bgp--grab{filter:saturate(1.18) brightness(1.03)}
 main,.foot{position:relative;z-index:1}
