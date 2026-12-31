@@ -292,7 +292,7 @@
         setTimeout(function () { if (intro.parentNode) intro.parentNode.removeChild(intro); }, 900);
       }, 240);
     };
-    setTimeout(lift, 7000);
+    setTimeout(lift, 6000);
     /* the background field is three.js and a scene to build: it is the
        heaviest thing on the main thread, and it is not needed while the
        panel is up, so it starts as the panel lifts instead of holding the
@@ -301,7 +301,11 @@
       loadScript('three.min.js').then(function () { return loadScript('bg.js'); }).catch(function () {});
     };
     var begin = function () {
-      Promise.all([loadSites().catch(function () {}), loadBook().catch(function () {})]).then(function () {
+      /* the panel waits for the work section's file, not the book: the book
+         is four megabytes of PDF that nobody needs until they scroll to it,
+         and it keeps coming down in the background either way */
+      loadBook().catch(function () {});
+      loadSites().catch(function () {}).then(function () {
         setTimeout(lift, Math.max(0, 2800 - (Date.now() - started)));
       });
     };
