@@ -286,10 +286,22 @@
   }
 
   // one band per filled section, sized to it, painted under the canvas
+  var bandTheme = null;
   function syncBandFills() {
     var under = document.getElementById("bg-under");
     if (!under) return;
     var els = document.querySelectorAll(BAND_SEL);
+    /* a band's colour is read from the section the first time and kept, but
+       --paper means paper in the light theme and near-black in the dark one,
+       so the moment the switch moves those colours are stale: the about band
+       stayed black under dark ink and the text vanished into it. Drop what we
+       cached, let each section paint its own colour again, and read it fresh. */
+    var themeNow = document.documentElement.getAttribute("data-theme");
+    if (themeNow !== bandTheme) {
+      bandTheme = themeNow;
+      for (var t = 0; t < els.length; t++) { els[t].style.backgroundColor = ""; delete els[t].__bgBase; }
+      for (var u = 0; u < bandFills.length; u++) bandFills[u].base = "";
+    }
     if (bandFills.length !== els.length) {
       for (var b = 0; b < bandFills.length; b++) if (bandFills[b].el.parentNode) bandFills[b].el.parentNode.removeChild(bandFills[b].el);
       bandFills.length = 0;
@@ -302,7 +314,7 @@
     var sy = window.pageYOffset || 0;
     for (var i = 0; i < bandFills.length; i++) {
       var rec = bandFills[i];
-      if (rec.sec !== els[i]) { rec.sec = els[i]; rec.base = els[i].__bgBase || (els[i].__bgBase = getComputedStyle(els[i]).backgroundColor); }
+      if (rec.sec !== els[i] || !rec.base) { rec.sec = els[i]; rec.base = els[i].__bgBase || (els[i].__bgBase = getComputedStyle(els[i]).backgroundColor); }
       // the row's own tint wins when it sets one, so a theme flip keeps up
       var tint = getComputedStyle(rec.sec).getPropertyValue("--tint").trim();
       rec.el.style.background = tint || rec.base;
