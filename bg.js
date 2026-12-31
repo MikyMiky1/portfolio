@@ -4,10 +4,15 @@
 
   var T = window.THREE;
 
-  var canvas = document.getElementById("bg");
-  var renderer = new T.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  // one context for the whole field, drawn off screen and blitted into the
+  // chunk canvases that sit in the document. a phone never has to hold more
+  // than one of them, and the browser scrolls the chunks itself.
+  var host = document.getElementById("bg");
+  var gl = document.createElement("canvas");
+  var renderer = new T.WebGLRenderer({ canvas: gl, antialias: true, alpha: true });
   renderer.setClearAlpha(0);
   renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.setPixelRatio(1);
 
   var scene = new T.Scene();
   // orthographic, and the window onto the page: the frustum is the visible
@@ -650,13 +655,13 @@
   var pointer = new T.Vector2();
 
   function setPointer(ev) {
-    var rect = canvas.getBoundingClientRect();
-    pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    pointer.x = (ev.clientX / W) * 2 - 1;
+    pointer.y = -(ev.clientY / VH) * 2 + 1;
   }
 
   function pick() {
-    raycaster.setFromCamera(pointer, camera);
+    syncPickCam();
+    raycaster.setFromCamera(pointer, pickCam);
     var hits = raycaster.intersectObjects(ballMeshes, false);
     if (!hits.length) return null;
     for (var i = 0; i < balls.length; i++) if (balls[i].body === hits[0].object) return { ball: balls[i], point: hits[0].point };
@@ -686,17 +691,17 @@
     grabbed.outline.scale.setScalar(1.085);
     // read the press point now, so the spring target is exactly where the shape
     // already is: no jump, no re-anchor, no flicker on the first frame
-    raycaster.setFromCamera(pointer, camera);
+    raycaster.setFromCamera(pointer, pickCam);
     raycaster.ray.intersectPlane(dragPlane, targetPoint);
     document.documentElement.style.cursor = "grabbing";
-    try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
   }, true);
 
   window.addEventListener("pointermove", function (ev) {
     if (ev.pointerType === "touch") return;
     setPointer(ev);
     if (grabbed) {
-      raycaster.setFromCamera(pointer, camera);
+      syncPickCam();
+      raycaster.setFromCamera(pointer, pickCam);
       raycaster.ray.intersectPlane(dragPlane, targetPoint);
       return;
     }
@@ -707,7 +712,6 @@
   function release(ev) {
     if (grabbed) { grabbed.outline.scale.setScalar(1.05); grabbed = null; }
     document.documentElement.style.cursor = "";
-    if (ev && canvas.hasPointerCapture && canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
   }
   window.addEventListener("pointerup", release, true);
   window.addEventListener("pointercancel", release, true);
@@ -747,37 +751,147 @@
   function measure() {
     W = document.documentElement.clientWidth || window.innerWidth;
     VH = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
+    // the chunk layer is measured empty and then given exactly the height the
+    // page already has, so it can never add a scrollable pixel of its own
+    if (host) host.style.height = "0px";
     H = Math.max(document.documentElement.scrollHeight, VH);
+    if (host) host.style.height = H + "px";
     K = BASE_K * Math.min(K_MAX, Math.max(K_MIN, W / BASE_W));
     HX = (W / 2) / K;                // the page, in world units
     HY = (H / 2) / K;
     HYW = (VH / 2) / K;              // the window, in world units
   }
 
-  // the canvas is fixed to the window, so the camera walks down the page as it
-  // scrolls: a piece stays on its spot of the page, but the buffer never has to
-  // be taller than the screen. a page-tall buffer runs past the driver's
-  // renderbuffer limit (8192 px on most phones), gets clamped, and is then
-  // stretched into the box, which is what turned circles into tall ovals.
-  function followScroll() {
+  // ---------------------------------------------------------------- chunks
+  // the page is cut into slices, one canvas each, every canvas sitting at its
+  // slice's own offset in the document. the browser scrolls them with the
+  // content, so the field can never be drawn at an offset the page is not
+  // showing: there is no camera to keep in step with anything.
+  var chunks = [];
+  var CH = 0, CHDEV = 0, WDEV = 0, ND = 1;
+
+  function dropChunks() {
+    for (var i = 0; i < chunks.length; i++) {
+      var c = chunks[i];
+      if (c.canvas.parentNode) c.canvas.parentNode.removeChild(c.canvas);
+    }
+    chunks.length = 0;
+  }
+
+  function buildChunks() {
+    var dpr0 = window.devicePixelRatio || 1;
+    // a slice about one screen tall, never taller than a buffer a phone can
+    // actually allocate (the 8192px clamp is what forced the old fixed canvas)
+    var chTarget = Math.max(560, Math.min(1500, VH));
+    var budget = 3.0e6;
+    ND = Math.max(1, Math.min(dpr0, 3, Math.sqrt(budget / Math.max(1, W * chTarget)), 4096 / chTarget, 4096 / W));
+    DPR = ND;
+    CHDEV = Math.max(64, Math.round(chTarget * ND));
+    CH = CHDEV / ND;                 // css height of a slice
+    WDEV = Math.max(64, Math.round(W * ND));
+    var cssW = WDEV / ND;
+
+
+    renderer.setSize(WDEV, CHDEV, false);
+
+    var n = Math.max(1, Math.ceil((H + 1) / CH));
+    if (chunks.length === n) {
+      // same shape of page: only the sizes moved, keep the elements
+      for (var k = 0; k < n; k++) {
+        var kc = chunks[k];
+        kc.canvas.style.width = cssW + "px";
+        kc.canvas.style.height = CH + "px";
+        kc.canvas.style.top = (k * CH) + "px";
+        if (kc.live) { kc.live = false; kc.ctx = null; kc.canvas.width = 1; kc.canvas.height = 1; }
+      }
+      return;
+    }
+    dropChunks();
+    for (var i = 0; i < n; i++) {
+      var c = document.createElement("canvas");
+      c.className = "bgchunk";
+      c.setAttribute("aria-hidden", "true");
+      c.style.cssText = "position:absolute;left:0;top:" + (i * CH) + "px;width:" + cssW + "px;height:" + CH + "px;display:block;pointer-events:none";
+      host.appendChild(c);
+      chunks.push({ canvas: c, ctx: null, live: false });
+    }
+  }
+
+  function allocChunk(c) {
+    if (c.live) return;
+    c.canvas.width = WDEV;
+    c.canvas.height = CHDEV;
+    c.ctx = c.canvas.getContext("2d");
+    if (c.ctx) c.ctx.globalCompositeOperation = "source-over";
+    c.live = true;
+  }
+
+  function releaseChunk(c) {
+    c.live = false;
+    c.ctx = null;
+    c.canvas.width = 1;
+    c.canvas.height = 1;
+  }
+
+  // every slice that can be seen this frame is drawn through its own camera,
+  // but only the part of it that is on screen plus a margin: the field costs
+  // about one screen of pixels a frame, however long the page is. a slice that
+  // is out of reach holds no pixels at all.
+  var BAND = 260;                    // css px drawn above and below the screen
+
+  function renderChunks() {
+    if (!chunks.length) return;
     var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
-    camera.position.y = HY - (sy + VH / 2) / K;
+    var winTop = Math.max(0, sy - BAND);
+    var winBot = Math.min(H, sy + VH + BAND);
+    var first = Math.max(0, Math.floor(winTop / CH));
+    var last = Math.min(chunks.length - 1, Math.max(first, Math.ceil(winBot / CH) - 1));
+    for (var i = 0; i < chunks.length; i++) {
+      var c = chunks[i];
+      if (i < first || i > last) {
+        if (c.live) releaseChunk(c);
+        continue;
+      }
+      var top = Math.max(i * CH, winTop);
+      var bot = Math.min((i + 1) * CH, winBot);
+      if (bot - top < 1) {
+        if (c.live) releaseChunk(c);
+        continue;
+      }
+      allocChunk(c);
+      if (!c.ctx) continue;
+      var dTop = Math.round((top - i * CH) * ND);
+      var dBot = Math.round((bot - i * CH) * ND);
+      var dH = Math.max(1, Math.min(CHDEV - dTop, dBot - dTop));
+      if (dTop < 0) dTop = 0;
+      var yTop = HY - top / K;
+      var yBot = HY - bot / K;
+      var half = (yTop - yBot) / 2;
+      camera.left = -HX; camera.right = HX;
+      camera.top = half; camera.bottom = -half;
+      camera.position.y = (yTop + yBot) / 2;
+      camera.updateProjectionMatrix();
+      renderer.setViewport(0, CHDEV - dTop - dH, WDEV, dH);
+      renderer.render(scene, camera);
+      c.ctx.clearRect(0, dTop, WDEV, dH);
+      c.ctx.drawImage(gl, 0, CHDEV - dTop - dH, WDEV, dH, 0, dTop, WDEV, dH);
+    }
+  }
+
+  // the camera a pointer is measured against: the window, not a slice
+  var pickCam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
+  pickCam.position.set(0, 0, CAM_Z);
+  function syncPickCam() {
+    var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
+    pickCam.left = -HX; pickCam.right = HX;
+    pickCam.top = HYW; pickCam.bottom = -HYW;
+    pickCam.position.y = HY - (sy + VH / 2) / K;
+    pickCam.updateProjectionMatrix();
   }
 
   function resize() {
     measure();
-    // one screen of pixels, drawn at the device's own ratio: sharp at every
-    // width, and never more pixels than the phone can fill comfortably
-    var dpr = window.devicePixelRatio || 1;
-    var budget = Math.sqrt(3.0e6 / Math.max(1, W * VH));
-    DPR = Math.max(1, Math.min(dpr, 3, budget));
-    renderer.setPixelRatio(DPR);
-    renderer.setSize(W, VH, false);
-    canvas.style.width = W + "px";
-    canvas.style.height = VH + "px";
-    camera.left = -HX; camera.right = HX; camera.top = HYW; camera.bottom = -HYW;
-    camera.updateProjectionMatrix();
-    followScroll();
+    buildChunks();
     buildZones();
     buildQuiet();
     measureObstacles();
@@ -788,6 +902,7 @@
       b.pos.y = Math.min(Math.max(b.pos.y, -HY + b.r), HY - b.r);
       b.group.position.copy(b.pos);
     }
+    renderChunks();
   }
 
   var last = 0, manual = false, clock = 0;
@@ -824,8 +939,7 @@
     var dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     if (!manual) advance(dt);
-    followScroll();
-    renderer.render(scene, camera);
+    renderChunks();
     requestAnimationFrame(frame);
   }
 
@@ -843,7 +957,6 @@
   window.addEventListener("resize", refit);
   window.addEventListener("orientationchange", refit);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", refit);
-  window.addEventListener("scroll", followScroll, { passive: true });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
   requestAnimationFrame(frame);
 
@@ -869,12 +982,26 @@
       });
     },
     project: function (i) {
-      var v = balls[i].pos.clone().project(camera);
-      var sy = window.pageYOffset || 0;
-      return { x: (v.x * 0.5 + 0.5) * W, y: sy + (-v.y * 0.5 + 0.5) * VH };
+      var b = balls[i];
+      return { x: (b.pos.x / HX + 1) * W / 2, y: (HY - b.pos.y) * K };
+    },
+    gl: function () {
+      var c = renderer.getContext();
+      return {
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        webgl2: renderer.capabilities.isWebGL2,
+        lost: c.isContextLost(),
+        rev: T.REVISION
+      };
+    },
+    chunks: function () {
+      var live = [];
+      for (var i = 0; i < chunks.length; i++) if (chunks[i].live) live.push(i);
+      return { n: chunks.length, ch: CH, chdev: CHDEV, wdev: WDEV, dpr: ND, live: live, band: BAND };
     },
     scale: function () { return K; },
-    viewport: function () { return { w: W, h: VH, dpr: DPR }; },
+    viewport: function () { return { w: W, h: VH, dpr: DPR, pageH: H, K: K }; },
     scatter: scatter,
     obstacles: function () { return obstacles.length; },
     bands: function () { return bands.length; },
