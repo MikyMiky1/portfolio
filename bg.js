@@ -1,43 +1,58 @@
 
+// ── the field behind the page ──────────────────────────────────────────────
+// Seventy shaded shapes drifting behind the portfolio, drawn as real 3D.
+//
+// The page is cut into vertical slices. Every slice owns one canvas that sits
+// at that slice's own offset inside a layer clipped to the page's height, so
+// the browser scrolls the field with the content: there is no camera to keep
+// in step with the scroll and nothing that can slip.
+//
+// One WebGL context draws everything. Each frame, every slice near the screen
+// is rendered whole through its own camera into the off-screen buffer and
+// copied into its own canvas; a slice out of reach gives its pixels back. A
+// piece that crosses a slice edge is drawn by both slices, each clipped at the
+// edge, so it reads as one whole shape.
+//
+// Sections: tuning, the slice layer, the pieces, the physics, the page's own
+// geometry, the frame and its input, the theme, boot and the test hook.
 (function () {
   "use strict";
 
+  // ── tuning ─────────────────────────────────────────────────────────────
   var T = window.THREE;
 
   // one context for the whole field, drawn off screen and blitted into the
   // chunk canvases that sit in the document. a phone never has to hold more
-  // than one of them, and the browser scrolls the chunks itself.
-  var host = document.getElementById("bg");
-  var gl = document.createElement("canvas");
-  var renderer = new T.WebGLRenderer({ canvas: gl, antialias: true, alpha: true });
+  // than one of them, and the browser scrolls the slices itself.
+  var sliceLayer = document.getElementById("bg");
+  var glCanvas = document.createElement("canvas");
+  var renderer = new T.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true });
   renderer.setClearAlpha(0);
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.setPixelRatio(1);
 
   var scene = new T.Scene();
   // orthographic, and the window onto the page: the frustum is the visible
-  // slice of the document, so one world unit is always K css pixels and the
+  // slice of the document, so one world unit is always pxPerUnit css pixels and the
   // shapes keep their size and their shape on any screen
   var camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
-  var CAM_Z = 20;
-  camera.position.set(0, 0, CAM_Z);
+  var cameraZ = 20;
+  camera.position.set(0, 0, cameraZ);
   camera.lookAt(0, 0, 0);
 
-  // K is the number of css pixels one world unit covers. It follows the width
+  // pxPerUnit is the number of css pixels one world unit covers. It follows the width
   // of the window: the same piece takes the same share of a 390 phone as of a
   // 1440 desktop, instead of 0.66 world units meaning 156 px on every screen.
   var BASE_K = 118, BASE_W = 1440, K_MIN = 0.30, K_MAX = 1.20;
-  var K = BASE_K;                    // pixels per world unit
-  var HX = 6, HY = 3.6, HYW = 3.6;   // half the page, half the window
+  var pxPerUnit = BASE_K;                    // pixels per world unit
+  var halfPageW = 6, halfPageH = 3.6, halfViewH = 3.6;   // half the page, half the window
   var ZMIN = -0.34, ZMAX = 0.34;     // the slab: back layer, front layer
 
-  var W = 0, H = 0, VH = 0, DPR = 1;
+  var viewW = 0, pageH = 0, viewH = 0;
   var TAU = Math.PI * 2;
 
   var INK_LIGHT = 0x0B0B0B;
   var INK_DARK = 0xF2EFEA;
-  var outlineMaterials = [];
-  var shadowMaterials = [];
 
   function patternTexture(kind, base) {
     var s = 256;
@@ -80,8 +95,9 @@
     return tex;
   }
 
+  // ── the pieces ─────────────────────────────────────────────────────────
   // the portfolio's own accents, flat, with fixed fills
-  var PINK = "#F3C9D6", LEMON = "#F2C94C", CORAL = "#E01B24", LILAC = "#D6246E", PAPER2 = "#FBF9F5";
+  var PINK = "#F3C9D6", LEMON = "#F2C94C", CORAL = "#E01B24", LILAC = "#D6246E";
 
   // the field: spread over the whole document at load, already settled
   var _seed = 20261229;
@@ -92,8 +108,8 @@
   var PALETTE = [PINK, LEMON, CORAL, LILAC, LEMON, PINK, CORAL, LILAC, LEMON];
   var PATTERNS = ["stripes", "dots", "checker", "rings", "dots", "checker", "stripes", "rings"];
 
-  var balls = [];
-  var ballMeshes = [];
+  var pieces = [];
+  var pieceBodies = [];
 
   // sRGB relative luminance of a hex fill, so the outline can pick the ink
   // that actually reads against that shape rather than against the page
@@ -106,19 +122,15 @@
     return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   }
 
-  function makeBall(spec) {
+  function makePiece(spec) {
     var g = new T.Group();
     var geo = new T.SphereGeometry(spec.r, 40, 28);
 
-    var shadowMat = new T.MeshBasicMaterial({ color: INK_LIGHT });
-    shadowMaterials.push(shadowMat);
-    var shadow = new T.Mesh(geo, shadowMat);
+    var shadow = new T.Mesh(geo, new T.MeshBasicMaterial({ color: INK_LIGHT }));
     shadow.position.set(0.17, -0.17, -0.5);
     g.add(shadow);
 
-    var outlineMat = new T.MeshBasicMaterial({ color: INK_LIGHT, side: T.BackSide });
-    outlineMaterials.push(outlineMat);
-    var outline = new T.Mesh(geo, outlineMat);
+    var outline = new T.Mesh(geo, new T.MeshBasicMaterial({ color: INK_LIGHT, side: T.BackSide }));
     outline.scale.setScalar(1.05);
     g.add(outline);
 
@@ -142,7 +154,7 @@
     body.frustumCulled = false;
     scene.add(g);
 
-    ballMeshes.push(body);
+    pieceBodies.push(body);
     return {
       pos: new T.Vector3(spec.x || 0, spec.y || 0, spec.z),
       vel: new T.Vector3(0, 0, 0),
@@ -155,51 +167,46 @@
     };
   }
 
-  function drift(b, speed) {
-    var a = Math.random() * Math.PI * 2;
-    b.vel.set(Math.cos(a) * speed, Math.sin(a) * speed, 0);
-  }
-
-  function scatter() {
+  function reshuffle() {
     _seed = (Date.now() % 1000000000) + 7;
-    layout();
+    placeField();
   }
 
-  // ---------------------------------------------------------------- physics
+  // ── the page's own geometry ────────────────────────────────────────────
   var REST = 0.97;
   var K_SPRING = 320, C_SPRING = 26;
-  var MAX_SPEED = 34, MIN_SPEED = 0.14;
+  var MAX_SPEED = 34;
   var K_HOME = 4.2, C_HOME = 4.1;   // damped, no overshoot: it rolls home, it is not yanked
 
   // text blocks the shapes keep clear of, measured once in page space:
   // nothing here depends on the scroll position
-  var zones = [];
-  var rects = [];
+  var textBlocks = [];
+  var textBoxes = [];
   var PAD = 0.34;
 
   // the flat shapes the page already draws (confetti, stickers) are solid:
   // they are read out of the DOM as boxes on the same plane, so a thrown
   // shape bounces off them instead of sliding through
-  var obstacles = [];
+  var solidShapes = [];
   var OB_SEL = ".confetti > span";
 
   // sections that paint their own fill: the fill moves one layer down, under
   // the canvas, so the field can roll across it instead of being hidden behind
   // the block. the colour is unchanged; only the layer it is painted on moves.
-  var bands = [];
+  var bandFills = [];
   var BAND_SEL = ".proj, .story, .contact, .about, .ticker";
 
-  // the panels that read as quiet: a few small pieces, never a dense field
-  var quiet = [];
+  // the panels that read as quietAreas: a few small pieces, never a dense field
+  var quietAreas = [];
   var QUIET_SEL = ".about, .contact, .story";
 
-  function pxToWorldX(px) { return (px / W * 2 - 1) * HX; }
-  function pxToWorldY(px) { return (1 - px / H * 2) * HY; }
+  function pxToWorldX(px) { return (px / viewW * 2 - 1) * halfPageW; }
+  function pxToWorldY(px) { return (1 - px / pageH * 2) * halfPageH; }
 
-  function measureObstacles() {
+  function measureSolidShapes() {
     var sx = window.pageXOffset || 0, sy = window.pageYOffset || 0;
     var els = document.querySelectorAll(OB_SEL);
-    obstacles.length = 0;
+    solidShapes.length = 0;
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
       var cs = getComputedStyle(el);
@@ -221,8 +228,8 @@
       }
       var cx = r.left + r.width / 2 + sx;
       var cy = r.top + r.height / 2 + sy;
-      var hw = w / 2 / K, hh = h / 2 / K;
-      obstacles.push({
+      var hw = w / 2 / pxPerUnit, hh = h / 2 / pxPerUnit;
+      solidShapes.push({
         cx: pxToWorldX(cx), cy: pxToWorldY(cy),
         hw: hw, hh: hh,
         cos: Math.cos(ang), sin: Math.sin(ang),
@@ -231,8 +238,8 @@
     }
   }
 
-  // closest approach between a circle and one static box, in the box's frame
-  function obstacleHit(ob, x, y, rr) {
+  // closest approach between a circle and one static box, in the box's drawFrame
+  function solidShapeHit(ob, x, y, rr) {
     var dx = x - ob.cx, dy = y - ob.cy;
     if (Math.abs(dx) > ob.rad + rr || Math.abs(dy) > ob.rad + rr) return null;
     var lx = dx * ob.cos + dy * ob.sin;
@@ -253,28 +260,28 @@
     return { x: nx * ob.cos - ny * ob.sin, y: nx * ob.sin + ny * ob.cos, pen: pen };
   }
 
-  function hitsObstacle(x, y, rr) {
-    for (var i = 0; i < obstacles.length; i++) if (obstacleHit(obstacles[i], x, y, rr)) return true;
+  function hitsSolidShape(x, y, rr) {
+    for (var i = 0; i < solidShapes.length; i++) if (solidShapeHit(solidShapes[i], x, y, rr)) return true;
     return false;
   }
 
   // one band per filled section, sized to it, painted under the canvas
-  function syncBands() {
+  function syncBandFills() {
     var under = document.getElementById("bg-under");
     if (!under) return;
     var els = document.querySelectorAll(BAND_SEL);
-    if (bands.length !== els.length) {
-      for (var b = 0; b < bands.length; b++) if (bands[b].el.parentNode) bands[b].el.parentNode.removeChild(bands[b].el);
-      bands.length = 0;
+    if (bandFills.length !== els.length) {
+      for (var b = 0; b < bandFills.length; b++) if (bandFills[b].el.parentNode) bandFills[b].el.parentNode.removeChild(bandFills[b].el);
+      bandFills.length = 0;
       for (var k = 0; k < els.length; k++) {
         var d = document.createElement("div");
         under.appendChild(d);
-        bands.push({ el: d, sec: els[k], base: els[k].__bgBase || (els[k].__bgBase = getComputedStyle(els[k]).backgroundColor) });
+        bandFills.push({ el: d, sec: els[k], base: els[k].__bgBase || (els[k].__bgBase = getComputedStyle(els[k]).backgroundColor) });
       }
     }
     var sy = window.pageYOffset || 0;
-    for (var i = 0; i < bands.length; i++) {
-      var rec = bands[i];
+    for (var i = 0; i < bandFills.length; i++) {
+      var rec = bandFills[i];
       if (rec.sec !== els[i]) { rec.sec = els[i]; rec.base = els[i].__bgBase || (els[i].__bgBase = getComputedStyle(els[i]).backgroundColor); }
       // the row's own tint wins when it sets one, so a theme flip keeps up
       var tint = getComputedStyle(rec.sec).getPropertyValue("--tint").trim();
@@ -287,25 +294,25 @@
     }
   }
 
-  function buildZones() {
-    rects.length = 0;
+  function measureTextBlocks() {
+    textBoxes.length = 0;
     var sx = window.pageXOffset || 0, sy = window.pageYOffset || 0;
     var range = document.createRange();
-    for (var i = 0; i < zones.length; i++) {
-      var el = zones[i];
+    for (var i = 0; i < textBlocks.length; i++) {
+      var el = textBlocks[i];
       // the box an element occupies is often the whole column; the text is
-      // what matters, so measure the text itself
+      // what matters, so measurePage the text itself
       range.selectNodeContents(el);
       var rs = range.getClientRects();
       for (var k = 0; k < rs.length; k++) {
         var r = rs[k];
         if (r.width < 6 || r.height < 6) continue;
         var left = r.left + sx, top = r.top + sy;
-        rects.push({
-          x0: (left / W * 2 - 1) * HX,
-          x1: ((left + r.width) / W * 2 - 1) * HX,
-          y1: (1 - top / H * 2) * HY,
-          y0: (1 - (top + r.height) / H * 2) * HY
+        textBoxes.push({
+          x0: (left / viewW * 2 - 1) * halfPageW,
+          x1: ((left + r.width) / viewW * 2 - 1) * halfPageW,
+          y1: (1 - top / pageH * 2) * halfPageH,
+          y0: (1 - (top + r.height) / pageH * 2) * halfPageH
         });
       }
     }
@@ -315,7 +322,7 @@
     if (tk) {
       var tr = tk.getBoundingClientRect();
       if (tr.height > 4) {
-        rects.push({
+        textBoxes.push({
           x0: pxToWorldX(tr.left + sx), x1: pxToWorldX(tr.left + tr.width + sx),
           y1: pxToWorldY(tr.top + sy), y0: pxToWorldY(tr.top + tr.height + sy)
         });
@@ -323,50 +330,49 @@
     }
   }
 
-  function hitsZone(x, y, rr) {
-    for (var i = 0; i < rects.length; i++) {
-      var z = rects[i];
+  function hitsTextBlock(x, y, rr) {
+    for (var i = 0; i < textBoxes.length; i++) {
+      var z = textBoxes[i];
       if (x > z.x0 - rr && x < z.x1 + rr && y > z.y0 - rr && y < z.y1 + rr) return true;
     }
     return false;
   }
 
-  function clearField() {
-    for (var i = 0; i < balls.length; i++) {
-      scene.remove(balls[i].group);
-      balls[i].group.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+  // ── placing the field ──────────────────────────────────────────────────
+  function clearPieces() {
+    for (var i = 0; i < pieces.length; i++) {
+      scene.remove(pieces[i].group);
+      pieces[i].group.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
     }
-    balls.length = 0;
-    ballMeshes.length = 0;
-    outlineMaterials.length = 0;
-    shadowMaterials.length = 0;
+    pieces.length = 0;
+    pieceBodies.length = 0;
   }
 
-  function buildQuiet() {
-    quiet.length = 0;
+  function measureQuietAreas() {
+    quietAreas.length = 0;
     var sx = window.pageXOffset || 0, sy = window.pageYOffset || 0;
     var els = document.querySelectorAll(QUIET_SEL);
     for (var i = 0; i < els.length; i++) {
       var r = els[i].getBoundingClientRect();
       if (r.height < 40) continue;
-      quiet.push({
+      quietAreas.push({
         x0: pxToWorldX(r.left + sx), x1: pxToWorldX(r.left + r.width + sx),
         y1: pxToWorldY(r.top + sy), y0: pxToWorldY(r.top + r.height + sy)
       });
     }
   }
 
-  function inQuiet(x, y) {
-    for (var i = 0; i < quiet.length; i++) {
-      var q = quiet[i];
+  function inQuietArea(x, y) {
+    for (var i = 0; i < quietAreas.length; i++) {
+      var q = quietAreas[i];
       if (x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1) return true;
     }
     return false;
   }
 
-  function fits(x, y, r, placed, pad) {
-    if (hitsZone(x, y, r + (pad === undefined ? PAD : pad))) return false;
-    if (hitsObstacle(x, y, r + 0.06)) return false;
+  function fitsHere(x, y, r, placed, pad) {
+    if (hitsTextBlock(x, y, r + (pad === undefined ? PAD : pad))) return false;
+    if (hitsSolidShape(x, y, r + 0.06)) return false;
     for (var q = 0; q < placed.length; q++) {
       var dx = x - placed[q].x, dy = y - placed[q].y;
       if (Math.sqrt(dx * dx + dy * dy) < (r + placed[q].r) * 1.12) return false;
@@ -376,7 +382,7 @@
 
   // one shape per cell: search inside the cell first, then a little wider and a
   // little smaller, so a cell full of text still gets a piece beside it
-  function findSpot(bx, by, bw, bh, rMin, rMax, placed, tries, pad) {
+  function findHome(bx, by, bw, bh, rMin, rMax, placed, tries, pad) {
     for (var t = 0; t < tries; t++) {
       var grow = t < tries * 0.5 ? 0 : (t < tries * 0.8 ? 0.30 : 0.62);
       var shrink = t < tries * 0.5 ? 1 : (t < tries * 0.8 ? 0.86 : 0.70);
@@ -384,14 +390,14 @@
       var fx = 0.16 + rnd() * 0.68, fy = 0.16 + rnd() * 0.68;
       var x = bx + bw * (-grow + fx * (1 + 2 * grow));
       var y = by + bh * (-grow + fy * (1 + 2 * grow));
-      x = Math.min(Math.max(x, -HX + r), HX - r);
-      y = Math.min(Math.max(y, -HY + r), HY - r);
-      if (fits(x, y, r, placed, pad)) return { x: x, y: y, r: r };
+      x = Math.min(Math.max(x, -halfPageW + r), halfPageW - r);
+      y = Math.min(Math.max(y, -halfPageH + r), halfPageH - r);
+      if (fitsHere(x, y, r, placed, pad)) return { x: x, y: y, r: r };
     }
     return null;
   }
 
-  function addBall(spot, placed) {
+  function addPiece(spot, placed) {
     placed.push(spot);
     var spec = {
       r: spot.r, x: spot.x, y: spot.y,
@@ -399,7 +405,7 @@
       base: PALETTE[Math.floor(rnd() * PALETTE.length)],
       pat: PATTERNS[Math.floor(rnd() * PATTERNS.length)]
     };
-    var b = makeBall(spec);
+    var b = makePiece(spec);
     b.group.position.copy(b.pos);
     b.home = new T.Vector3(spot.x, spot.y, 0);
     // the drift, in screen terms: ax and ay are the share of the window's width
@@ -417,15 +423,15 @@
     b.phase = rnd() * TAU;
     b.pos.z = ZMIN + rnd() * (ZMAX - ZMIN);
     b.vel.set(Math.cos(b.phase) * 0.45, Math.sin(b.phase) * 0.45, 0);
-    balls.push(b);
+    pieces.push(b);
   }
 
   // a fixed number of pieces for the whole page, whatever the viewport or the
-  // page height: 50, spread by the coverage rule rather than by area
+  // page height: seventy, spread by the coverage rule rather than by area
   var TARGET = 70;
 
   // pick k entries evenly out of a list, so a fixed count still covers the page
-  function pickEven(list, k) {
+  function pickEvenly(list, k) {
     var out = [];
     if (!list.length || k <= 0) return out;
     if (k >= list.length) return list.slice();
@@ -434,17 +440,17 @@
     return out;
   }
 
-  // scatter the field over the whole page in one pass: no gathering, no
-  // settling, no visible entrance. the first frame is the final layout.
-  function layout() {
-    clearField();
+  // reshuffle the field over the whole page in one pass: no gathering, no
+  // settling, no visible entrance. the first drawFrame is the final placeField.
+  function placeField() {
+    clearPieces();
     var placed = [];
     var qi, ry, rx, i;
 
-    // the quiet panels get their small share first, so they stay quieter:
+    // the quietAreas panels get their small share first, so they stay quieter:
     // two small pieces each, from that panel's own cells
-    for (qi = 0; qi < quiet.length; qi++) {
-      var q = quiet[qi];
+    for (qi = 0; qi < quietAreas.length; qi++) {
+      var q = quietAreas[qi];
       var qc = 3.9;
       var qcols = Math.max(1, Math.round((q.x1 - q.x0) / qc));
       var qrows = Math.max(1, Math.round((q.y1 - q.y0) / qc));
@@ -457,47 +463,48 @@
         }
       }
       var got = 0;
-      var order = pickEven(panel, 2);
+      var order = pickEvenly(panel, 2);
       for (i = 0; i < panel.length && got < 2; i++) {
         if (order.indexOf(panel[i]) === -1) order.push(panel[i]);
       }
       for (i = 0; i < order.length && got < 2; i++) {
-        var qs = findSpot(order[i].x, order[i].y, order[i].w, order[i].h, 0.15, 0.27, placed, 30, 0.12);
-        if (qs) { addBall(qs, placed); got++; }
+        var qs = findHome(order[i].x, order[i].y, order[i].w, order[i].h, 0.15, 0.27, placed, 30, 0.12);
+        if (qs) { addPiece(qs, placed); got++; }
       }
     }
 
-    // then the rest of the 50, evenly across everything that is not a quiet panel
+    // then the rest of the 50, evenly across everything that is not a quietAreas panel
     var cell = 3.82;
-    var cols = Math.max(3, Math.round(2 * HX / cell));
-    var rows = Math.max(3, Math.round(2 * HY / cell));
-    var cw = 2 * HX / cols, ch = 2 * HY / rows;
+    var cols = Math.max(3, Math.round(2 * halfPageW / cell));
+    var rows = Math.max(3, Math.round(2 * halfPageH / cell));
+    var cw = 2 * halfPageW / cols, ch = 2 * halfPageH / rows;
     var cells = [], used = [];
     for (var cy = 0; cy < rows; cy++) {
       for (var cx = 0; cx < cols; cx++) {
-        var bx = -HX + cx * cw, by = -HY + cy * ch;
+        var bx = -halfPageW + cx * cw, by = -halfPageH + cy * ch;
         used.push(false);
-        if (inQuiet(bx + cw / 2, by + ch / 2)) continue;
+        if (inQuietArea(bx + cw / 2, by + ch / 2)) continue;
         cells.push({ x: bx, y: by, w: cw, h: ch, idx: used.length - 1 });
       }
     }
-    var want = Math.max(0, TARGET - balls.length);
-    var picked = pickEven(cells, want);
+    var want = Math.max(0, TARGET - pieces.length);
+    var picked = pickEvenly(cells, want);
     for (i = 0; i < picked.length; i++) {
-      var spot = findSpot(picked[i].x, picked[i].y, picked[i].w, picked[i].h, 0.24, 0.66, placed, 26);
-      if (spot) { addBall(spot, placed); used[picked[i].idx] = true; }
+      var spot = findHome(picked[i].x, picked[i].y, picked[i].w, picked[i].h, 0.24, 0.66, placed, 26);
+      if (spot) { addPiece(spot, placed); used[picked[i].idx] = true; }
     }
     // if a picked cell had no room, top up from the cells that were skipped
-    for (i = 0; i < cells.length && balls.length < TARGET; i++) {
+    for (i = 0; i < cells.length && pieces.length < TARGET; i++) {
       if (used[cells[i].idx]) continue;
-      var spare = findSpot(cells[i].x, cells[i].y, cells[i].w, cells[i].h, 0.24, 0.66, placed, 18);
-      if (spare) { addBall(spare, placed); used[cells[i].idx] = true; }
+      var spare = findHome(cells[i].x, cells[i].y, cells[i].w, cells[i].h, 0.24, 0.66, placed, 18);
+      if (spare) { addPiece(spare, placed); used[cells[i].idx] = true; }
     }
 
-    applyTheme(document.documentElement.getAttribute("data-theme") === "dark");
+    paintInk(document.documentElement.getAttribute("data-theme") === "dark");
   }
 
-  var grabbed = null;
+  // ── holding a piece ────────────────────────────────────────────────────
+  var heldPiece = null;
   var grabOffset = new T.Vector3();
   var dragPlane = new T.Plane();
   var targetPoint = new T.Vector3();
@@ -505,13 +512,13 @@
 
   // where a piece is drifting to this instant, kept in open space: pushed out
   // of any block of text the wave lands in, and back inside the page
-  var wander = { x: 0, y: 0 };
-  function clearTarget(tx, ty, r) {
+  var wanderTarget = { x: 0, y: 0 };
+  function clearWanderTarget(tx, ty, r) {
     var reach = r + PAD;
     for (var pass = 0; pass < 3; pass++) {
       var moved = false;
-      for (var i = 0; i < rects.length; i++) {
-        var z = rects[i];
+      for (var i = 0; i < textBoxes.length; i++) {
+        var z = textBoxes[i];
         var x0 = z.x0 - reach, x1 = z.x1 + reach, y0 = z.y0 - reach, y1 = z.y1 + reach;
         if (tx <= x0 || tx >= x1 || ty <= y0 || ty >= y1) continue;
         var dl = tx - x0, dr = x1 - tx, db = ty - y0, dtp = y1 - ty;
@@ -524,17 +531,18 @@
       }
       if (!moved) break;
     }
-    wander.x = Math.min(Math.max(tx, -HX + r), HX - r);
-    wander.y = Math.min(Math.max(ty, -HY + r), HY - r);
+    wanderTarget.x = Math.min(Math.max(tx, -halfPageW + r), halfPageW - r);
+    wanderTarget.y = Math.min(Math.max(ty, -halfPageH + r), halfPageH - r);
   }
 
-  function substep(dt) {
+  // ── the physics ────────────────────────────────────────────────────────
+  function stepPhysics(dt) {
     var i, b;
 
-    for (i = 0; i < balls.length; i++) {
-      b = balls[i];
+    for (i = 0; i < pieces.length; i++) {
+      b = pieces[i];
 
-      if (b === grabbed) {
+      if (b === heldPiece) {
         var ax = (targetPoint.x + grabOffset.x - b.pos.x) * K_SPRING - b.vel.x * C_SPRING;
         var ay = (targetPoint.y + grabOffset.y - b.pos.y) * K_SPRING - b.vel.y * C_SPRING;
         var az = (targetPoint.z + grabOffset.z - b.pos.z) * K_SPRING - b.vel.z * C_SPRING;
@@ -546,14 +554,14 @@
         // share of the window so the piece covers the same part of the screen
         // on a phone as on a desktop. the anchor only ever pulls it back toward
         // home, so however far it is thrown it ends up wandering there again.
-        var span = W / K;                 // the window, in world units
+        var span = viewW / pxPerUnit;                 // the window, in world units
         var tx = b.home.x + b.ax * span * (0.55 * Math.sin(b.w1 * clock + b.p1) + 0.45 * Math.sin(b.w2 * clock + b.p2));
         var ty = b.home.y + b.ay * span * (0.55 * Math.sin(b.w3 * clock + b.p3) + 0.45 * Math.sin(b.w4 * clock + b.p4));
         // the target itself keeps clear of the words, so a piece drifts around
         // the text instead of leaning on it
-        clearTarget(tx, ty, b.r);
-        var kx = (wander.x - b.pos.x) * K_HOME - b.vel.x * C_HOME;
-        var ky = (wander.y - b.pos.y) * K_HOME - b.vel.y * C_HOME;
+        clearWanderTarget(tx, ty, b.r);
+        var kx = (wanderTarget.x - b.pos.x) * K_HOME - b.vel.x * C_HOME;
+        var ky = (wanderTarget.y - b.pos.y) * K_HOME - b.vel.y * C_HOME;
         var km = Math.sqrt(kx * kx + ky * ky);
         if (km > 24) { kx = kx / km * 24; ky = ky / km * 24; }
         b.vel.x += kx * dt;
@@ -561,9 +569,9 @@
       }
 
       // steer around the text
-      if (b !== grabbed && rects.length) {
-        for (var z = 0; z < rects.length; z++) {
-          var zr = rects[z];
+      if (b !== heldPiece && textBoxes.length) {
+        for (var z = 0; z < textBoxes.length; z++) {
+          var zr = textBoxes[z];
           var x0 = zr.x0 - b.r - PAD, x1 = zr.x1 + b.r + PAD;
           var y0 = zr.y0 - b.r - PAD, y1 = zr.y1 + b.r + PAD;
           if (b.pos.x > x0 && b.pos.x < x1 && b.pos.y > y0 && b.pos.y < y1) {
@@ -590,10 +598,10 @@
 
       b.pos.addScaledVector(b.vel, dt);
 
-      if (b.pos.x - b.r < -HX) { b.pos.x = -HX + b.r; if (b.vel.x < 0) b.vel.x = -b.vel.x * REST; }
-      if (b.pos.x + b.r > HX) { b.pos.x = HX - b.r; if (b.vel.x > 0) b.vel.x = -b.vel.x * REST; }
-      if (b.pos.y - b.r < -HY) { b.pos.y = -HY + b.r; if (b.vel.y < 0) b.vel.y = -b.vel.y * REST; }
-      if (b.pos.y + b.r > HY) { b.pos.y = HY - b.r; if (b.vel.y > 0) b.vel.y = -b.vel.y * REST; }
+      if (b.pos.x - b.r < -halfPageW) { b.pos.x = -halfPageW + b.r; if (b.vel.x < 0) b.vel.x = -b.vel.x * REST; }
+      if (b.pos.x + b.r > halfPageW) { b.pos.x = halfPageW - b.r; if (b.vel.x > 0) b.vel.x = -b.vel.x * REST; }
+      if (b.pos.y - b.r < -halfPageH) { b.pos.y = -halfPageH + b.r; if (b.vel.y < 0) b.vel.y = -b.vel.y * REST; }
+      if (b.pos.y + b.r > halfPageH) { b.pos.y = halfPageH - b.r; if (b.vel.y > 0) b.vel.y = -b.vel.y * REST; }
       // inside the slab: bounce off the back and the front layer, never out
       if (b.pos.z < ZMIN) { b.pos.z = ZMIN; if (b.vel.z < 0) b.vel.z = -b.vel.z * REST; }
       if (b.pos.z > ZMAX) { b.pos.z = ZMAX; if (b.vel.z > 0) b.vel.z = -b.vel.z * REST; }
@@ -601,9 +609,9 @@
       // the words are solid too: if a piece has ended up inside a line of text
       // (a thrown one, or one whose block of text grew after it was placed) it
       // is set back outside, so the field can never sit on top of a word
-      if (b !== grabbed && rects.length) {
-        for (var ti = 0; ti < rects.length; ti++) {
-          var tz = rects[ti];
+      if (b !== heldPiece && textBoxes.length) {
+        for (var ti = 0; ti < textBoxes.length; ti++) {
+          var tz = textBoxes[ti];
           var tx0 = tz.x0 - b.r - PAD, tx1 = tz.x1 + b.r + PAD;
           var ty0 = tz.y0 - b.r - PAD, ty1 = tz.y1 + b.r + PAD;
           if (b.pos.x <= tx0 || b.pos.x >= tx1 || b.pos.y <= ty0 || b.pos.y >= ty1) continue;
@@ -617,8 +625,8 @@
       }
 
       // the page's own flat shapes are solid: bounce off them, never through
-      for (var oi = 0; oi < obstacles.length; oi++) {
-        var oh = obstacleHit(obstacles[oi], b.pos.x, b.pos.y, b.r);
+      for (var oi = 0; oi < solidShapes.length; oi++) {
+        var oh = solidShapeHit(solidShapes[oi], b.pos.x, b.pos.y, b.r);
         if (!oh) continue;
         b.pos.x += oh.x * oh.pen;
         b.pos.y += oh.y * oh.pen;
@@ -630,9 +638,9 @@
       }
     }
 
-    for (i = 0; i < balls.length; i++) {
-      for (var j = i + 1; j < balls.length; j++) {
-        var a = balls[i], c = balls[j];
+    for (i = 0; i < pieces.length; i++) {
+      for (var j = i + 1; j < pieces.length; j++) {
+        var a = pieces[i], c = pieces[j];
         var dx = c.pos.x - a.pos.x, dy = c.pos.y - a.pos.y, dz = c.pos.z - a.pos.z;
         var dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
         var min = a.r + c.r;
@@ -656,21 +664,21 @@
     }
   }
 
-  // ---------------------------------------------------------------- input
+  // ── the frame and its input ────────────────────────────────────────────
   var raycaster = new T.Raycaster();
   var pointer = new T.Vector2();
 
   function setPointer(ev) {
-    pointer.x = (ev.clientX / W) * 2 - 1;
-    pointer.y = -(ev.clientY / VH) * 2 + 1;
+    pointer.x = (ev.clientX / viewW) * 2 - 1;
+    pointer.y = -(ev.clientY / viewH) * 2 + 1;
   }
 
   function pick() {
     syncPickCam();
     raycaster.setFromCamera(pointer, pickCam);
-    var hits = raycaster.intersectObjects(ballMeshes, false);
+    var hits = raycaster.intersectObjects(pieceBodies, false);
     if (!hits.length) return null;
-    for (var i = 0; i < balls.length; i++) if (balls[i].body === hits[0].object) return { ball: balls[i], point: hits[0].point };
+    for (var i = 0; i < pieces.length; i++) if (pieces[i].body === hits[0].object) return { ball: pieces[i], point: hits[0].point };
     return null;
   }
 
@@ -679,24 +687,24 @@
   // a press on a link, button or field is left alone so the page stays usable.
   var UI = "a,button,input,select,textarea,label,summary,[role=button]";
 
-  function overUI(el) {
+  function overInterface(el) {
     return !!(el && el.closest && el.closest(UI));
   }
 
   window.addEventListener("pointerdown", function (ev) {
     if (ev.pointerType === "touch") return;
-    if (overUI(ev.target)) return;
+    if (overInterface(ev.target)) return;
     setPointer(ev);
     var hit = pick();
     if (!hit) return;
     ev.preventDefault();
-    grabbed = hit.ball;
+    heldPiece = hit.ball;
     camera.getWorldDirection(cameraDir);
     dragPlane.setFromNormalAndCoplanarPoint(cameraDir, hit.point);
-    grabOffset.subVectors(grabbed.pos, hit.point);
-    grabbed.outline.scale.setScalar(1.085);
+    grabOffset.subVectors(heldPiece.pos, hit.point);
+    heldPiece.outline.scale.setScalar(1.085);
     // read the press point now, so the spring target is exactly where the shape
-    // already is: no jump, no re-anchor, no flicker on the first frame
+    // already is: no jump, no re-anchor, no flicker on the first drawFrame
     raycaster.setFromCamera(pointer, pickCam);
     raycaster.ray.intersectPlane(dragPlane, targetPoint);
     document.documentElement.style.cursor = "grabbing";
@@ -705,33 +713,33 @@
   window.addEventListener("pointermove", function (ev) {
     if (ev.pointerType === "touch") return;
     setPointer(ev);
-    if (grabbed) {
+    if (heldPiece) {
       syncPickCam();
       raycaster.setFromCamera(pointer, pickCam);
       raycaster.ray.intersectPlane(dragPlane, targetPoint);
       return;
     }
-    if (overUI(ev.target)) { document.documentElement.style.cursor = ""; return; }
+    if (overInterface(ev.target)) { document.documentElement.style.cursor = ""; return; }
     document.documentElement.style.cursor = pick() ? "grab" : "";
   }, true);
 
-  function release(ev) {
-    if (grabbed) { grabbed.outline.scale.setScalar(1.05); grabbed = null; }
+  function releasePointer(ev) {
+    if (heldPiece) { heldPiece.outline.scale.setScalar(1.05); heldPiece = null; }
     document.documentElement.style.cursor = "";
   }
-  window.addEventListener("pointerup", release, true);
-  window.addEventListener("pointercancel", release, true);
+  window.addEventListener("pointerup", releasePointer, true);
+  window.addEventListener("pointercancel", releasePointer, true);
 
   window.addEventListener("keydown", function (e) {
-    if (e.key === "r" || e.key === "R") scatter();
+    if (e.key === "r" || e.key === "R") reshuffle();
   });
 
-  // ---------------------------------------------------------------- theme
+  // ── the theme ─────────────────────────────────────────────────────────
   // the site flips --line between ink and paper, so the outlines follow it;
-  // the fills never change, which is what keeps them off the bands behind them
-  function applyTheme(dark) {
-    for (var i = 0; i < balls.length; i++) {
-      var b = balls[i];
+  // the fills never change, which is what keeps them off the bandFills behind them
+  function paintInk(dark) {
+    for (var i = 0; i < pieces.length; i++) {
+      var b = pieces[i];
       // outline and shadow both answer to the shape's own fill, never to the
       // page: a dark shape on a dark page gets the light ink for both, a light
       // shape keeps the dark ink for both, so nothing merges into its shadow
@@ -744,181 +752,180 @@
   }
 
   // the page's own switch sets data-theme; follow it instead of owning it
-  function currentDark() {
+  function isDarkTheme() {
     return document.documentElement.getAttribute("data-theme") === "dark";
   }
   if (window.MutationObserver) {
-    new MutationObserver(function () { applyTheme(currentDark()); syncBands(); })
+    new MutationObserver(function () { paintInk(isDarkTheme()); syncBandFills(); })
       .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   }
-  applyTheme(currentDark());
+  paintInk(isDarkTheme());
 
-  // ---------------------------------------------------------------- render
-  function measure() {
-    W = document.documentElement.clientWidth || window.innerWidth;
-    VH = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
+  // ── the page, measured ─────────────────────────────────────────────────
+  function measurePage() {
+    viewW = document.documentElement.clientWidth || window.innerWidth;
+    viewH = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
     // the chunk layer is measured empty and then given exactly the height the
     // page already has, so it can never add a scrollable pixel of its own
-    if (host) host.style.height = "0px";
-    H = Math.max(document.documentElement.scrollHeight, VH);
-    if (host) host.style.height = H + "px";
-    K = BASE_K * Math.min(K_MAX, Math.max(K_MIN, W / BASE_W));
-    HX = (W / 2) / K;                // the page, in world units
-    HY = (H / 2) / K;
-    HYW = (VH / 2) / K;              // the window, in world units
+    if (sliceLayer) sliceLayer.style.height = "0px";
+    pageH = Math.max(document.documentElement.scrollHeight, viewH);
+    if (sliceLayer) sliceLayer.style.height = pageH + "px";
+    pxPerUnit = BASE_K * Math.min(K_MAX, Math.max(K_MIN, viewW / BASE_W));
+    halfPageW = (viewW / 2) / pxPerUnit;                // the page, in world units
+    halfPageH = (pageH / 2) / pxPerUnit;
+    halfViewH = (viewH / 2) / pxPerUnit;              // the window, in world units
   }
 
-  // ---------------------------------------------------------------- chunks
+  // ---------------------------------------------------------------- slices
   // the page is cut into slices, one canvas each, every canvas sitting at its
   // slice's own offset in the document. the browser scrolls them with the
   // content, so the field can never be drawn at an offset the page is not
   // showing: there is no camera to keep in step with anything.
-  var chunks = [];
-  var CH = 0, CHDEV = 0, WDEV = 0, ND = 1;
+  var slices = [];
+  var sliceH = 0, sliceDevH = 0, viewDevW = 0, pxRatio = 1;
 
-  function dropChunks() {
-    for (var i = 0; i < chunks.length; i++) {
-      var c = chunks[i];
+  function dropSlices() {
+    for (var i = 0; i < slices.length; i++) {
+      var c = slices[i];
       if (c.canvas.parentNode) c.canvas.parentNode.removeChild(c.canvas);
     }
-    chunks.length = 0;
+    slices.length = 0;
   }
 
-  function buildChunks() {
+  function buildSlices() {
     var dpr0 = window.devicePixelRatio || 1;
     // a slice about one screen tall, never taller than a buffer a phone can
     // actually allocate (the 8192px clamp is what forced the old fixed canvas)
-    var chTarget = Math.max(560, Math.min(1500, VH));
+    var chTarget = Math.max(560, Math.min(1500, viewH));
     var budget = 3.0e6;
-    ND = Math.max(1, Math.min(dpr0, 3, Math.sqrt(budget / Math.max(1, W * chTarget)), 4096 / chTarget, 4096 / W));
-    DPR = ND;
-    CHDEV = Math.max(64, Math.round(chTarget * ND));
-    CH = CHDEV / ND;                 // css height of a slice
-    WDEV = Math.max(64, Math.round(W * ND));
-    var cssW = WDEV / ND;
+    pxRatio = Math.max(1, Math.min(dpr0, 3, Math.sqrt(budget / Math.max(1, viewW * chTarget)), 4096 / chTarget, 4096 / viewW));
+    sliceDevH = Math.max(64, Math.round(chTarget * pxRatio));
+    sliceH = sliceDevH / pxRatio;                 // css height of a slice
+    viewDevW = Math.max(64, Math.round(viewW * pxRatio));
+    var cssW = viewDevW / pxRatio;
 
 
-    renderer.setSize(WDEV, CHDEV, false);
+    renderer.setSize(viewDevW, sliceDevH, false);
 
-    var n = Math.max(1, Math.ceil((H + 1) / CH));
-    if (chunks.length === n) {
+    var n = Math.max(1, Math.ceil((pageH + 1) / sliceH));
+    if (slices.length === n) {
       // same shape of page: only the sizes moved, keep the elements
       for (var k = 0; k < n; k++) {
-        var kc = chunks[k];
+        var kc = slices[k];
         kc.canvas.style.width = cssW + "px";
-        kc.canvas.style.height = CH + "px";
-        kc.canvas.style.top = (k * CH) + "px";
+        kc.canvas.style.height = sliceH + "px";
+        kc.canvas.style.top = (k * sliceH) + "px";
         if (kc.live) { kc.live = false; kc.ctx = null; kc.canvas.width = 1; kc.canvas.height = 1; }
       }
       return;
     }
-    dropChunks();
+    dropSlices();
     for (var i = 0; i < n; i++) {
       var c = document.createElement("canvas");
       c.className = "bgchunk";
       c.setAttribute("aria-hidden", "true");
-      c.style.cssText = "position:absolute;left:0;top:" + (i * CH) + "px;width:" + cssW + "px;height:" + CH + "px;display:block;pointer-events:none";
-      host.appendChild(c);
-      chunks.push({ canvas: c, ctx: null, live: false });
+      c.style.cssText = "position:absolute;left:0;top:" + (i * sliceH) + "px;width:" + cssW + "px;height:" + sliceH + "px;display:block;pointer-events:none";
+      sliceLayer.appendChild(c);
+      slices.push({ canvas: c, ctx: null, live: false });
     }
   }
 
-  function allocChunk(c) {
+  function reserveSlice(c) {
     if (c.live) return;
-    c.canvas.width = WDEV;
-    c.canvas.height = CHDEV;
+    c.canvas.width = viewDevW;
+    c.canvas.height = sliceDevH;
     c.ctx = c.canvas.getContext("2d");
     if (c.ctx) c.ctx.globalCompositeOperation = "source-over";
     c.live = true;
   }
 
-  function releaseChunk(c) {
+  function freeSlice(c) {
     c.live = false;
     c.ctx = null;
     c.canvas.width = 1;
     c.canvas.height = 1;
   }
 
-  // every slice that can be seen this frame is drawn whole, through its own
+  // every slice that can be seen this drawFrame is drawn whole, through its own
   // camera, into its own canvas: a slice far from the screen holds no pixels at
   // all, so a long page costs no more memory than a short one.
-  var BAND = 200;                    // css px of slack above and below the screen
+  var sliceMargin = 200;                    // css px of slack above and below the screen
 
   // a piece is drawn by a slice when its whole body, ring and shadow reach into
   // that slice. measured in page pixels, so it does not depend on the camera.
-  function showForSlice(top, bot) {
-    for (var i = 0; i < balls.length; i++) {
-      var b = balls[i];
-      var pageY = (HY - b.pos.y) * K;
-      var reach = b.r * K + 0.26 * K;
+  function cullForSlice(top, bot) {
+    for (var i = 0; i < pieces.length; i++) {
+      var b = pieces[i];
+      var pageY = (halfPageH - b.pos.y) * pxPerUnit;
+      var reach = b.r * pxPerUnit + 0.26 * pxPerUnit;
       b.group.visible = (pageY + reach >= top && pageY - reach <= bot);
     }
   }
 
-  function renderChunks() {
-    if (!chunks.length) return;
+  function drawSlices() {
+    if (!slices.length) return;
     var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
-    var first = Math.max(0, Math.floor((sy - BAND) / CH));
-    var last = Math.min(chunks.length - 1, Math.floor((sy + VH + BAND) / CH));
-    var half = (CH / 2) / K;
-    for (var i = 0; i < chunks.length; i++) {
-      var c = chunks[i];
+    var first = Math.max(0, Math.floor((sy - sliceMargin) / sliceH));
+    var last = Math.min(slices.length - 1, Math.floor((sy + viewH + sliceMargin) / sliceH));
+    var half = (sliceH / 2) / pxPerUnit;
+    for (var i = 0; i < slices.length; i++) {
+      var c = slices[i];
       if (i < first || i > last) {
-        if (c.live) releaseChunk(c);
+        if (c.live) freeSlice(c);
         continue;
       }
-      allocChunk(c);
+      reserveSlice(c);
       if (!c.ctx) continue;
-      var top = i * CH, bot = top + CH;
-      camera.left = -HX; camera.right = HX;
+      var top = i * sliceH, bot = top + sliceH;
+      camera.left = -halfPageW; camera.right = halfPageW;
       camera.top = half; camera.bottom = -half;
-      camera.position.y = HY - (top + CH / 2) / K;
+      camera.position.y = halfPageH - (top + sliceH / 2) / pxPerUnit;
       camera.updateProjectionMatrix();
-      showForSlice(top, bot);
-      renderer.setViewport(0, 0, WDEV, CHDEV);
+      cullForSlice(top, bot);
+      renderer.setViewport(0, 0, viewDevW, sliceDevH);
       renderer.render(scene, camera);
-      c.ctx.clearRect(0, 0, WDEV, CHDEV);
-      c.ctx.drawImage(gl, 0, 0);
+      c.ctx.clearRect(0, 0, viewDevW, sliceDevH);
+      c.ctx.drawImage(glCanvas, 0, 0);
     }
   }
 
   // the camera a pointer is measured against: the window, not a slice
   var pickCam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
-  pickCam.position.set(0, 0, CAM_Z);
+  pickCam.position.set(0, 0, cameraZ);
   function syncPickCam() {
     var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
-    pickCam.left = -HX; pickCam.right = HX;
-    pickCam.top = HYW; pickCam.bottom = -HYW;
-    pickCam.position.y = HY - (sy + VH / 2) / K;
+    pickCam.left = -halfPageW; pickCam.right = halfPageW;
+    pickCam.top = halfViewH; pickCam.bottom = -halfViewH;
+    pickCam.position.y = halfPageH - (sy + viewH / 2) / pxPerUnit;
     pickCam.updateProjectionMatrix();
   }
 
-  function resize() {
-    measure();
-    buildChunks();
-    buildZones();
-    buildQuiet();
-    measureObstacles();
-    syncBands();
-    for (var i = 0; i < balls.length; i++) {
-      var b = balls[i];
-      b.pos.x = Math.min(Math.max(b.pos.x, -HX + b.r), HX - b.r);
-      b.pos.y = Math.min(Math.max(b.pos.y, -HY + b.r), HY - b.r);
+  function rebuildForViewport() {
+    measurePage();
+    buildSlices();
+    measureTextBlocks();
+    measureQuietAreas();
+    measureSolidShapes();
+    syncBandFills();
+    for (var i = 0; i < pieces.length; i++) {
+      var b = pieces[i];
+      b.pos.x = Math.min(Math.max(b.pos.x, -halfPageW + b.r), halfPageW - b.r);
+      b.pos.y = Math.min(Math.max(b.pos.y, -halfPageH + b.r), halfPageH - b.r);
       b.group.position.copy(b.pos);
     }
-    renderChunks();
+    drawSlices();
   }
 
   var last = 0, manual = false, clock = 0;
   var spinWant = new T.Vector3(), spinQ = new T.Quaternion(), spinId = new T.Quaternion();
 
-  function advance(dt) {
+  function advanceWorld(dt) {
     clock += dt;
     var steps = 4, h = dt / steps;
-    for (var s = 0; s < steps; s++) substep(h);
+    for (var s = 0; s < steps; s++) stepPhysics(h);
 
-    for (var i = 0; i < balls.length; i++) {
-      var b = balls[i];
+    for (var i = 0; i < pieces.length; i++) {
+      var b = pieces[i];
       b.group.position.copy(b.pos);
       var sp = b.vel.length();
       if (sp > 0.02) {
@@ -938,45 +945,45 @@
     }
   }
 
-  function frame(now) {
+  function drawFrame(now) {
     if (!last) last = now;
     var dt = Math.min((now - last) / 1000, 0.05);
     last = now;
-    if (!manual) advance(dt);
-    renderChunks();
-    requestAnimationFrame(frame);
+    if (!manual) advanceWorld(dt);
+    drawSlices();
+    requestAnimationFrame(drawFrame);
   }
 
-  // boot: measure the page, scatter the field across all of it, start drifting
-  zones = Array.prototype.slice.call(document.querySelectorAll("[data-safe]"));
-  measure();
-  resize();
-  layout();
-  function refit() {
-    var before = H, beforeK = K;
-    measure();
-    resize();
-    if (Math.abs(H - before) > 40 || Math.abs(K - beforeK) > 0.5) layout();
+  // boot: measurePage the page, reshuffle the field across all of it, start drifting
+  textBlocks = Array.prototype.slice.call(document.querySelectorAll("[data-safe]"));
+  measurePage();
+  rebuildForViewport();
+  placeField();
+  function refitPage() {
+    var before = pageH, beforeK = pxPerUnit;
+    measurePage();
+    rebuildForViewport();
+    if (Math.abs(pageH - before) > 40 || Math.abs(pxPerUnit - beforeK) > 0.5) placeField();
   }
-  window.addEventListener("resize", refit);
-  window.addEventListener("orientationchange", refit);
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", refit);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
-  requestAnimationFrame(frame);
+  window.addEventListener("rebuildForViewport", refitPage);
+  window.addEventListener("orientationchange", refitPage);
+  if (window.visualViewport) window.visualViewport.addEventListener("rebuildForViewport", refitPage);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitPage);
+  requestAnimationFrame(drawFrame);
 
   // the page's flat shapes float on their own keyframes: keep their solid
   // bodies on top of them, a few times a second, without reading the DOM
-  // every frame
-  setInterval(function () { measureObstacles(); }, 400);
+  // every drawFrame
+  setInterval(function () { measureSolidShapes(); }, 400);
 
   // the page grows after boot: projects render, fonts land. re-fit if it did
-  [900, 2000, 4000].forEach(function (ms) { setTimeout(refit, ms); });
+  [900, 2000, 4000].forEach(function (ms) { setTimeout(refitPage, ms); });
 
   // hook for the recorder
   window.__bg = {
-    balls: function () { return balls.map(function (b) { return { x: b.pos.x, y: b.pos.y, z: b.pos.z, r: b.r }; }); },
+    pieces: function () { return pieces.map(function (b) { return { x: b.pos.x, y: b.pos.y, z: b.pos.z, r: b.r }; }); },
     info: function () {
-      return balls.map(function (b) {
+      return pieces.map(function (b) {
         return {
           fill: b.base, darkFill: b.dark, r: b.r,
           outline: b.outline.material.color.getHexString(),
@@ -986,10 +993,10 @@
       });
     },
     project: function (i) {
-      var b = balls[i];
-      return { x: (b.pos.x / HX + 1) * W / 2, y: (HY - b.pos.y) * K };
+      var b = pieces[i];
+      return { x: (b.pos.x / halfPageW + 1) * viewW / 2, y: (halfPageH - b.pos.y) * pxPerUnit };
     },
-    gl: function () {
+    glCanvas: function () {
       var c = renderer.getContext();
       return {
         calls: renderer.info.render.calls,
@@ -999,27 +1006,27 @@
         rev: T.REVISION
       };
     },
-    chunks: function () {
+    slices: function () {
       var live = [];
-      for (var i = 0; i < chunks.length; i++) if (chunks[i].live) live.push(i);
-      return { n: chunks.length, ch: CH, chdev: CHDEV, wdev: WDEV, dpr: ND, live: live, band: BAND };
+      for (var i = 0; i < slices.length; i++) if (slices[i].live) live.push(i);
+      return { n: slices.length, ch: sliceH, chdev: sliceDevH, wdev: viewDevW, dpr: pxRatio, live: live, band: sliceMargin };
     },
-    scale: function () { return K; },
-    viewport: function () { return { w: W, h: VH, dpr: DPR, pageH: H, K: K }; },
-    scatter: scatter,
-    obstacles: function () { return obstacles.length; },
-    bands: function () { return bands.length; },
-    near: function (x, y, rr) { return hitsObstacle(x, y, rr); },
-    obs: function () { return obstacles.map(function (o) { return { x: o.cx, y: o.cy, hw: o.hw, hh: o.hh, rad: o.rad }; }); },
-    poke: function (i, vx, vy) { balls[i].vel.set(vx, vy, 0); },
+    scale: function () { return pxPerUnit; },
+    viewport: function () { return { w: viewW, h: viewH, dpr: pxRatio, pageH: pageH, pxPerUnit: pxPerUnit }; },
+    reshuffle: reshuffle,
+    solidShapes: function () { return solidShapes.length; },
+    bandFills: function () { return bandFills.length; },
+    near: function (x, y, rr) { return hitsSolidShape(x, y, rr); },
+    obs: function () { return solidShapes.map(function (o) { return { x: o.cx, y: o.cy, hw: o.hw, hh: o.hh, rad: o.rad }; }); },
+    poke: function (i, vx, vy) { pieces[i].vel.set(vx, vy, 0); },
     theme: function (dark) {
       document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
       themeLabel.textContent = dark ? "Dark" : "Light";
-      applyTheme(dark);
+      paintInk(dark);
     },
     manual: function (v) { manual = !!v; last = 0; },
-    step: function (ms) { advance(ms / 1000); renderer.render(scene, camera); },
-    W: function () { return W; },
-    H: function () { return H; }
+    step: function (ms) { advanceWorld(ms / 1000); renderer.render(scene, camera); },
+    viewW: function () { return viewW; },
+    pageH: function () { return pageH; }
   };
 })();
