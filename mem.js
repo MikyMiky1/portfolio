@@ -189,11 +189,119 @@
   try { if (window.matchMedia && matchMedia('(pointer: coarse)').matches) root.classList.add('is-touch'); } catch (e) {}
   if (themeBtn) themeBtn.addEventListener('click', swapTheme);
 
-  /* ── intro ──────────────────────────────────────────────────────── */
+  /* ── the heavy files, fetched during the splash ──────────────────
+     projects.js carries every site he built inside the page and bible.js
+     carries the book: eight megabytes between them, and they used to hold
+     the page up before anything was on screen. They are fetched while the
+     MIKY MIKX panel is up now, with the real bytes counted along the bottom
+     of it, and the panel lifts when they are in - never later than ten
+     seconds, so a slow or broken file cannot keep anyone waiting. */
+  var loading = {}, failedAt = {};
+  var bar = $('#introBar');
+  var bytes = { got: 0, total: 0 };
+  var started = Date.now();
+  var paintBar = function () {
+    if (!bar) return;
+    var pct = bytes.total
+      ? Math.min(0.98, bytes.got / bytes.total)
+      : Math.min(0.9, (Date.now() - started) / 9000);
+    bar.style.width = (pct * 100).toFixed(1) + '%';
+  };
+  var barTimer = setInterval(paintBar, 140);
+
+  var loadScript = function (src) {
+    if (loading[src]) return loading[src];
+    /* a file that just failed is not asked for again on every scroll: one
+       attempt, then a quiet gap, then it may try once more */
+    if (failedAt[src] && Date.now() - failedAt[src] < 15000) {
+      return Promise.reject(new Error('could not load ' + src));
+    }
+    var tagLoad = function () {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = src;
+        s.async = true;
+        s.onload = function () { delete failedAt[src]; resolve(); };
+        s.onerror = function () { delete loading[src]; failedAt[src] = Date.now(); reject(new Error('could not load ' + src)); };
+        document.head.appendChild(s);
+      });
+    };
+    /* counted down the wire where the browser can do it, so the bar is the
+       real progress rather than a decoration; a plain script tag otherwise */
+    var counted = function () {
+      if (!(window.fetch && window.ReadableStream && window.Blob && window.URL && URL.createObjectURL)) return tagLoad();
+      return fetch(src, { credentials: 'same-origin' }).then(function (res) {
+        if (!res.ok || !res.body || !res.body.getReader) return tagLoad();
+        /* a compressed response reports the compressed size, while the
+           stream hands us the expanded bytes, so counting those would overshoot
+           the bar: those files fall back to the timed estimate instead */
+        var enc = (res.headers.get('content-encoding') || '').toLowerCase();
+        if (!enc || enc === 'identity') bytes.total += +(res.headers.get('content-length') || 0);
+        var reader = res.body.getReader(), chunks = [], pump;
+        pump = function () {
+          return reader.read().then(function (r) {
+            if (r.done) {
+              var blob = new Blob(chunks, { type: 'application/javascript' });
+              chunks = null;
+              return new Promise(function (resolve, reject) {
+                var s = document.createElement('script');
+                s.src = URL.createObjectURL(blob);
+                s.onload = function () { delete failedAt[src]; resolve(); };
+                s.onerror = function () { delete loading[src]; failedAt[src] = Date.now(); reject(new Error('could not run ' + src)); };
+                document.head.appendChild(s);
+              });
+            }
+            chunks.push(r.value);
+            bytes.got += r.value.length;
+            paintBar();
+            return pump();
+          });
+        };
+        return pump();
+      }).catch(function () { return tagLoad(); });
+    };
+    loading[src] = counted();
+    return loading[src];
+  };
+  var loadSites = function () {
+    if (window.__SITES) return Promise.resolve();
+    return loadScript('projects.js');
+  };
+  var loadBook = function () {
+    if (window.pdfjsLib && window.__BIBLE_B64) return Promise.resolve();
+    return Promise.all([loadScript('pdf.min.js'), loadScript('bible.js')]);
+  };
+
+  /* ── intro ──────────────────────────────────────────────────────
+     He asked for the MIKY MIKX panel to hold while the page fills itself
+     in, three to five seconds at least and about ten at the worst. The
+     files start after the first paint, the panel lifts when they are in,
+     and a flat timer lifts it at ten seconds whatever happens. */
   var intro = $('#intro');
   if (intro) {
-    setTimeout(function () { intro.classList.add('gone'); }, 620);
-    setTimeout(function () { if (intro && intro.parentNode) intro.parentNode.removeChild(intro); }, 1500);
+    var lifted = false;
+    var lift = function () {
+      if (lifted) return;
+      lifted = true;
+      clearInterval(barTimer);
+      if (bar) bar.style.width = '100%';
+      setTimeout(function () {
+        if (!intro || !intro.parentNode) return;
+        intro.classList.add('gone');
+        setTimeout(function () { if (intro.parentNode) intro.parentNode.removeChild(intro); }, 900);
+      }, 240);
+    };
+    setTimeout(lift, 7000);
+    var begin = function () {
+      Promise.all([loadSites().catch(function () {}), loadBook().catch(function () {})]).then(function () {
+        setTimeout(lift, Math.max(0, 2800 - (Date.now() - started)));
+      });
+    };
+    if (window.requestAnimationFrame) {
+      requestAnimationFrame(function () { requestAnimationFrame(begin); });
+    } else {
+      setTimeout(begin, 60);
+    }
   }
 
   /* ── ticker ─────────────────────────────────────────────────────── */
@@ -314,29 +422,45 @@
     var key = holder.dataset.preview;
     var p = byKey[key];
     if (!p) return;
-    var f = document.createElement('iframe');
-    f.setAttribute('title', p.title + ', running');
-    f.setAttribute('loading', 'lazy');
-    f.setAttribute('scrolling', 'no');
-    /* size it before it loads, so the site measures the viewport it keeps */
-    var box = boxOf(key);
-    f.style.width = box[0] + 'px';
-    f.style.height = box[1] + 'px';
-    f.style.transformOrigin = '0 0';
-    var w0 = holder.clientWidth || 700;
-    f.style.transform = 'scale(' + (w0 / box[0]).toFixed(4) + ')';
-    holder.appendChild(f);
-    mounted.push(holder);
-    if (p.live && !p.embed) { f.src = p.live; }
-    else if (window.__SITES && window.__SITES[key]) { f.srcdoc = window.__SITES[key]; }
-    else if (p.live) { f.src = p.live; }
-    else { return; }
-    if (p.play === 'space') {
-      f.addEventListener('load', function () { demoKey(key); });
-      setTimeout(function () { demoKey(key); }, 1200);
-    }
-    var ph = holder.querySelector('.ph');
-    if (ph) setTimeout(function () { if (ph.parentNode) ph.parentNode.removeChild(ph); }, 900);
+
+    /* the frame is only built once its code is here. A site that lives
+       somewhere else needs nothing; one carried inside projects.js waits for
+       that file, and if it never comes the panel says so instead of sitting
+       on "loading" for good. */
+    var token = (holder.__mk || 0) + 1;
+    holder.__mk = token;
+    var build = function () {
+      if (!holder.dataset.mounted || holder.__mk !== token) return;
+      var f = document.createElement('iframe');
+      f.setAttribute('title', p.title + ', running');
+      f.setAttribute('loading', 'lazy');
+      f.setAttribute('scrolling', 'no');
+      /* size it before it loads, so the site measures the viewport it keeps */
+      var box = boxOf(key);
+      f.style.width = box[0] + 'px';
+      f.style.height = box[1] + 'px';
+      f.style.transformOrigin = '0 0';
+      var w0 = holder.clientWidth || 700;
+      f.style.transform = 'scale(' + (w0 / box[0]).toFixed(4) + ')';
+      holder.appendChild(f);
+      mounted.push(holder);
+      if (p.live && !p.embed) { f.src = p.live; }
+      else if (window.__SITES && window.__SITES[key]) { f.srcdoc = window.__SITES[key]; }
+      else if (p.live) { f.src = p.live; }
+      else { return; }
+      if (p.play === 'space') {
+        f.addEventListener('load', function () { demoKey(key); });
+        setTimeout(function () { demoKey(key); }, 1200);
+      }
+      var ph = holder.querySelector('.ph');
+      if (ph) setTimeout(function () { if (ph.parentNode) ph.parentNode.removeChild(ph); }, 900);
+    };
+
+    if (p.live || (window.__SITES && window.__SITES[key])) { build(); return; }
+    loadSites().then(build, function () {
+      var ph = holder.querySelector('.ph');
+      if (ph) ph.textContent = p.title + ' needs a connection to open here';
+    });
   };
 
   /* ── when a preview is built, and when it is let go ───────────────
@@ -468,8 +592,17 @@
     fitRunner();
     rnFrame.removeAttribute('srcdoc');
     rnFrame.removeAttribute('src');
-    if (p.live) { rnFrame.src = p.live; }
-    else if (window.__SITES && window.__SITES[key]) { rnFrame.srcdoc = window.__SITES[key]; }
+    var open = function () {
+      if (shown !== key) return;              /* closed again while it loaded */
+      if (p.live) { rnFrame.src = p.live; }
+      else if (window.__SITES && window.__SITES[key]) { rnFrame.srcdoc = window.__SITES[key]; }
+    };
+    if (p.live || (window.__SITES && window.__SITES[key])) { open(); }
+    else {
+      loadSites().then(open, function () {
+        if (rnNote) rnNote.textContent = 'this one needs a connection to open';
+      });
+    }
     if (rnClose) rnClose.focus({ preventScroll: true });
   };
 
@@ -569,6 +702,21 @@
   var yr = $('#footYear');
   if (yr) yr.textContent = String(new Date().getFullYear());
 
+  /* the story section invites the book, so the book starts coming down once
+     that section is a screen away: by the time a thumb reaches the button the
+     pages are already here instead of arriving after the press */
+  var story = $('#story');
+  if (story && 'IntersectionObserver' in window) {
+    var bringBook = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        bringBook.disconnect();
+        loadBook().catch(function () {});
+      });
+    }, { rootMargin: '900px 0px 900px 0px' });
+    bringBook.observe(story);
+  }
+
   /* ── the story bible, read in place ───────────────────────────────
      The PDF is carried inside the page (bible.js) and drawn page
      by page by pdf.js as you reach it, so it opens from a folder on a
@@ -606,11 +754,20 @@
       } catch (err) {}
     };
 
+    const pill = $('#rLoadText'), pillBox = $('#rLoad');
+    const say = t => { if (pill) pill.textContent = t; };
     const ensure = () => {
       if (doc) return Promise.resolve(doc);
       if (boot) return boot;
-      if (!window.pdfjsLib || !window.__BIBLE_B64) return Promise.reject(new Error('no pdf engine'));
-      boot = (async () => {
+      /* the book is four megabytes of PDF plus the pdf engine, so it is only
+         fetched when someone opens it - and while it comes, the count is on
+         screen and the PDF link beside it works whether this finishes or not */
+      const watcher = setInterval(() => {
+        if (!bytes.total) return;
+        say('Opening the book\u2026 ' + Math.round(Math.min(0.99, bytes.got / bytes.total) * 100) + '%');
+      }, 400);
+      boot = loadBook().then(async () => {
+        if (!window.pdfjsLib || !window.__BIBLE_B64) throw new Error('no pdf engine');
         const raw = atob(window.__BIBLE_B64);
         const bytes = new Uint8Array(raw.length);
         for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -618,7 +775,8 @@
         pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
         doc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
         return doc;
-      })();
+      }).catch(err => { boot = null; throw err; }).then(d => { clearInterval(watcher); return d; },
+                                                        err => { clearInterval(watcher); throw err; });
       return boot;
     };
 
@@ -652,7 +810,7 @@
         if (load) load.classList.add('gone');
       } catch (err) {
         holder.dataset.done = '';
-        if (load) load.textContent = 'The book could not open here. Use the PDF link instead.';
+        say('The book could not open here \u2014 use the PDF');
       }
     };
 
@@ -699,6 +857,7 @@
       }
       body.appendChild(frag);
       if (load) load.classList.remove('gone');
+      say('Opening the book\u2026');
       cur = want = START[ar ? 'ar' : 'en'];
       setCount(cur);
       document.body.style.overflow = 'hidden';
