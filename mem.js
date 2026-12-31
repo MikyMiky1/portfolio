@@ -285,6 +285,7 @@
       lifted = true;
       clearInterval(barTimer);
       if (bar) bar.style.width = '100%';
+      startField();
       setTimeout(function () {
         if (!intro || !intro.parentNode) return;
         intro.classList.add('gone');
@@ -292,6 +293,13 @@
       }, 240);
     };
     setTimeout(lift, 7000);
+    /* the background field is three.js and a scene to build: it is the
+       heaviest thing on the main thread, and it is not needed while the
+       panel is up, so it starts as the panel lifts instead of holding the
+       timer behind it */
+    var startField = function () {
+      loadScript('three.min.js').then(function () { return loadScript('bg.js'); }).catch(function () {});
+    };
     var begin = function () {
       Promise.all([loadSites().catch(function () {}), loadBook().catch(function () {})]).then(function () {
         setTimeout(lift, Math.max(0, 2800 - (Date.now() - started)));
