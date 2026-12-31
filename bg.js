@@ -27,6 +27,7 @@
   var ZMIN = -0.34, ZMAX = 0.34;     // the slab: back layer, front layer
 
   var W = 0, H = 0, VH = 0, DPR = 1;
+  var TAU = Math.PI * 2;
 
   var INK_LIGHT = 0x0B0B0B;
   var INK_DARK = 0xF2EFEA;
@@ -297,6 +298,18 @@
         });
       }
     }
+    // the ticker's own strip: its words slide, so a measured line box would be
+    // stale a second later. keep the whole strip clear instead.
+    var tk = document.querySelector(".ticker");
+    if (tk) {
+      var tr = tk.getBoundingClientRect();
+      if (tr.height > 4) {
+        rects.push({
+          x0: pxToWorldX(tr.left + sx), x1: pxToWorldX(tr.left + tr.width + sx),
+          y1: pxToWorldY(tr.top + sy), y0: pxToWorldY(tr.top + tr.height + sy)
+        });
+      }
+    }
   }
 
   function hitsZone(x, y, rr) {
@@ -378,11 +391,21 @@
     var b = makeBall(spec);
     b.group.position.copy(b.pos);
     b.home = new T.Vector3(spot.x, spot.y, 0);
-    b.phase = rnd() * Math.PI * 2;
-    b.orbitR = 0.45 + rnd() * 0.65;
-    b.orbitW = 0.20 + rnd() * 0.16;
+    // the drift, in screen terms: ax and ay are the share of the window's width
+    // a piece travels on each axis, so the same journey happens at 390 and at
+    // 1440. two waves per axis, with periods that never line up, so a piece
+    // wanders instead of tracing one circle; and every piece gets its own
+    // amplitudes, periods and phases, so the field never moves in step.
+    b.ax = 0.13 + rnd() * 0.11;
+    b.ay = 0.10 + rnd() * 0.10;
+    b.w1 = 0.050 + rnd() * 0.045;     // the slow swell: a 65 to 125 second turn
+    b.w2 = 0.300 + rnd() * 0.250;     // the quicker drift riding on top of it
+    b.w3 = 0.050 + rnd() * 0.045;
+    b.w4 = 0.300 + rnd() * 0.250;
+    b.p1 = rnd() * TAU; b.p2 = rnd() * TAU; b.p3 = rnd() * TAU; b.p4 = rnd() * TAU;
+    b.phase = rnd() * TAU;
     b.pos.z = ZMIN + rnd() * (ZMAX - ZMIN);
-    b.vel.set(Math.cos(b.phase + 1.57) * 0.45, Math.sin(b.phase + 1.57) * 0.45, 0);
+    b.vel.set(Math.cos(b.phase) * 0.45, Math.sin(b.phase) * 0.45, 0);
     balls.push(b);
   }
 
@@ -469,6 +492,31 @@
   var targetPoint = new T.Vector3();
   var cameraDir = new T.Vector3(0, 0, -1);
 
+  // where a piece is drifting to this instant, kept in open space: pushed out
+  // of any block of text the wave lands in, and back inside the page
+  var wander = { x: 0, y: 0 };
+  function clearTarget(tx, ty, r) {
+    var reach = r + PAD;
+    for (var pass = 0; pass < 3; pass++) {
+      var moved = false;
+      for (var i = 0; i < rects.length; i++) {
+        var z = rects[i];
+        var x0 = z.x0 - reach, x1 = z.x1 + reach, y0 = z.y0 - reach, y1 = z.y1 + reach;
+        if (tx <= x0 || tx >= x1 || ty <= y0 || ty >= y1) continue;
+        var dl = tx - x0, dr = x1 - tx, db = ty - y0, dtp = y1 - ty;
+        var mn = Math.min(dl, dr, db, dtp);
+        if (mn === dl) tx = x0;
+        else if (mn === dr) tx = x1;
+        else if (mn === db) ty = y0;
+        else ty = y1;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    wander.x = Math.min(Math.max(tx, -HX + r), HX - r);
+    wander.y = Math.min(Math.max(ty, -HY + r), HY - r);
+  }
+
   function substep(dt) {
     var i, b;
 
@@ -483,13 +531,18 @@
         if (mag > 1400) { var s = 1400 / mag; ax *= s; ay *= s; az *= s; }
         b.vel.x += ax * dt; b.vel.y += ay * dt; b.vel.z += az * dt;
       } else {
-        // a slow orbit around its own anchor: lazy drift that always ends up
-        // back where it belongs, however far it was thrown
-        b.phase += b.orbitW * dt;
-        var hx = b.home.x + Math.cos(b.phase) * b.orbitR;
-        var hy = b.home.y + Math.sin(b.phase) * b.orbitR;
-        var kx = (hx - b.pos.x) * K_HOME - b.vel.x * C_HOME;
-        var ky = (hy - b.pos.y) * K_HOME - b.vel.y * C_HOME;
+        // free drift around its own anchor: two waves per axis, measured as a
+        // share of the window so the piece covers the same part of the screen
+        // on a phone as on a desktop. the anchor only ever pulls it back toward
+        // home, so however far it is thrown it ends up wandering there again.
+        var span = W / K;                 // the window, in world units
+        var tx = b.home.x + b.ax * span * (0.55 * Math.sin(b.w1 * clock + b.p1) + 0.45 * Math.sin(b.w2 * clock + b.p2));
+        var ty = b.home.y + b.ay * span * (0.55 * Math.sin(b.w3 * clock + b.p3) + 0.45 * Math.sin(b.w4 * clock + b.p4));
+        // the target itself keeps clear of the words, so a piece drifts around
+        // the text instead of leaning on it
+        clearTarget(tx, ty, b.r);
+        var kx = (wander.x - b.pos.x) * K_HOME - b.vel.x * C_HOME;
+        var ky = (wander.y - b.pos.y) * K_HOME - b.vel.y * C_HOME;
         var km = Math.sqrt(kx * kx + ky * ky);
         if (km > 24) { kx = kx / km * 24; ky = ky / km * 24; }
         b.vel.x += kx * dt;
@@ -533,6 +586,24 @@
       // inside the slab: bounce off the back and the front layer, never out
       if (b.pos.z < ZMIN) { b.pos.z = ZMIN; if (b.vel.z < 0) b.vel.z = -b.vel.z * REST; }
       if (b.pos.z > ZMAX) { b.pos.z = ZMAX; if (b.vel.z > 0) b.vel.z = -b.vel.z * REST; }
+
+      // the words are solid too: if a piece has ended up inside a line of text
+      // (a thrown one, or one whose block of text grew after it was placed) it
+      // is set back outside, so the field can never sit on top of a word
+      if (b !== grabbed && rects.length) {
+        for (var ti = 0; ti < rects.length; ti++) {
+          var tz = rects[ti];
+          var tx0 = tz.x0 - b.r - PAD, tx1 = tz.x1 + b.r + PAD;
+          var ty0 = tz.y0 - b.r - PAD, ty1 = tz.y1 + b.r + PAD;
+          if (b.pos.x <= tx0 || b.pos.x >= tx1 || b.pos.y <= ty0 || b.pos.y >= ty1) continue;
+          var ql = b.pos.x - tx0, qr = tx1 - b.pos.x, qb = b.pos.y - ty0, qt = ty1 - b.pos.y;
+          var qm = Math.min(ql, qr, qb, qt);
+          if (qm === ql) { b.pos.x = tx0; if (b.vel.x > 0) b.vel.x = 0; }
+          else if (qm === qr) { b.pos.x = tx1; if (b.vel.x < 0) b.vel.x = 0; }
+          else if (qm === qb) { b.pos.y = ty0; if (b.vel.y > 0) b.vel.y = 0; }
+          else { b.pos.y = ty1; if (b.vel.y < 0) b.vel.y = 0; }
+        }
+      }
 
       // the page's own flat shapes are solid: bounce off them, never through
       for (var oi = 0; oi < obstacles.length; oi++) {
@@ -719,10 +790,11 @@
     }
   }
 
-  var last = 0, manual = false;
+  var last = 0, manual = false, clock = 0;
   var spinWant = new T.Vector3(), spinQ = new T.Quaternion(), spinId = new T.Quaternion();
 
   function advance(dt) {
+    clock += dt;
     var steps = 4, h = dt / steps;
     for (var s = 0; s < steps; s++) substep(h);
 
