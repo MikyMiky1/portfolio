@@ -711,12 +711,15 @@
     return !!(el && el.closest && el.closest(UI));
   }
 
-  window.addEventListener("pointerdown", function (ev) {
-    if (ev.pointerType === "touch") return;
-    if (overInterface(ev.target)) return;
-    setPointer(ev);
-    var hit = pick();
-    if (!hit) return;
+  // a finger on a shape holds it, and the page must not scroll under that
+  // finger while it does. touchmove is listened for without passive, and only
+  // a hold stops it: a press anywhere else scrolls the page exactly as before.
+  var touchHold = false;
+  window.addEventListener("touchmove", function (ev) {
+    if (touchHold) ev.preventDefault();
+  }, { passive: false });
+
+  function beginGrab(ev, hit) {
     ev.preventDefault();
     heldPiece = hit.ball;
     camera.getWorldDirection(cameraDir);
@@ -728,10 +731,18 @@
     raycaster.setFromCamera(pointer, pickCam);
     raycaster.ray.intersectPlane(dragPlane, targetPoint);
     document.documentElement.style.cursor = "grabbing";
+  }
+
+  window.addEventListener("pointerdown", function (ev) {
+    if (overInterface(ev.target)) return;
+    setPointer(ev);
+    var hit = pick();
+    if (!hit) return;
+    if (ev.pointerType === "touch") touchHold = true;
+    beginGrab(ev, hit);
   }, true);
 
   window.addEventListener("pointermove", function (ev) {
-    if (ev.pointerType === "touch") return;
     setPointer(ev);
     if (heldPiece) {
       syncPickCam();
@@ -739,12 +750,15 @@
       raycaster.ray.intersectPlane(dragPlane, targetPoint);
       return;
     }
+    // a finger never hovers: the cursor only follows a mouse
+    if (ev.pointerType === "touch") return;
     if (overInterface(ev.target)) { document.documentElement.style.cursor = ""; return; }
     document.documentElement.style.cursor = pick() ? "grab" : "";
   }, true);
 
   function releasePointer(ev) {
     if (heldPiece) { heldPiece.outline.scale.setScalar(1.05); heldPiece = null; }
+    touchHold = false;
     document.documentElement.style.cursor = "";
   }
   window.addEventListener("pointerup", releasePointer, true);
